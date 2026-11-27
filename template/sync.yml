@@ -3,7 +3,9 @@ name: Sync site
 # Keeps this repository's copy of the website named in .site.json up to date
 # and serves it on GitHub Pages, or on Vercel when .site.json says
 # "host": "vercel" (Bridge does that for private repositories, where Pages needs
-# a paid GitHub plan; deploying there needs a VERCEL_TOKEN secret).
+# a paid GitHub plan). On Vercel no token is involved: the repository is linked
+# to a Vercel project once, and Vercel's GitHub app deploys site/ on every push,
+# so this workflow commits the export to site/ and waits for that deploy.
 #
 # Every 15 minutes it checks whether the website was republished, and if so
 # re-exports it with tools/export.mjs and deploys the result. It also runs on
@@ -78,6 +80,7 @@ jobs:
       HAS_PROJECT: ${{ secrets.SITE_PROJECT != '' && secrets.SITE_API_KEY != '' }}
     outputs:
       host: ${{ steps.host.outputs.host }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
       - name: Where the site is hosted
@@ -133,17 +136,24 @@ jobs:
           npm run build
           cp -r dist ../_site/react
       - name: Commit the exported files to site/, project/ and app/
+        id: commit
         # Keeps the full site (HTML, CSS, JS, images, CMS data) and, when
         # connected, the design project in this repo, one commit per publish. Turn off with "commitSite": false in
-        # .site.json. Pushes made with the workflow token don't start
+        # .site.json (not on Vercel, which deploys site/). Pushes made with the workflow token don't start
         # another run, so this can't loop.
         run: |
-          if [ "$(jq -r '.commitSite // true' .site.json)" != "true" ]; then exit 0; fi
+          host="${{ steps.host.outputs.host }}"
+          if [ "$host" != "vercel" ] && [ "$(jq -r '.commitSite // true' .site.json)" != "true" ]; then exit 0; fi
           rm -rf site && mkdir site
-          # GitHub refuses files over 100 MB; those stay on Pages only.
+          # GitHub refuses files over 100 MB; those stay on Pages only (and are left out on Vercel).
           rsync -a --max-size=95m --exclude=/react/ _site/ site/
           big=$(cd _site && find . -type f -size +95M)
-          if [ -n "$big" ]; then echo "::warning::Too large to commit, kept on Pages only: $big"; fi
+          if [ -n "$big" ]; then echo "::warning::Too large to commit, left out of site/: $big"; fi
+          if [ "$host" = "vercel" ]; then
+            # Vercel serves site/ as it is. Page addresses end in a slash, as on
+            # Pages, and Bridge may read the export report from its own site.
+            echo '{"trailingSlash":true,"headers":[{"source":"/export-report.json","headers":[{"key":"Access-Control-Allow-Origin","value":"*"}]}]}' > site/vercel.json
+          fi
           git add -A site
           if [ -f _project/project.json ]; then
             rm -rf project && mv _project project && git add -A project
@@ -153,83 +163,63 @@ jobs:
           fi
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           published=$(jq -r '.publish.published // empty' site/export-report.json)
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "Update site${published:+ (published $published)}"
-          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 3; done
+          # On a free Vercel plan, Vercel deploys a private repository's commits
+          # only when its owner wrote them, so on Vercel the owner is the author.
+          name="github-actions[bot]"; email="41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$host" = "vercel" ]; then name="${{ github.repository_owner }}"; email="${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"; fi
+          git -c user.name="$name" -c user.email="$email" commit -q -m "Update site${published:+ (published $published)}"
+          for i in 1 2 3; do
+            if git pull -q --rebase origin main && git push -q origin HEAD:main; then echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 3
+          done
           echo "::warning::Couldn't push site/ to main; the site is still deployed"
       - uses: actions/upload-pages-artifact@v3
         if: steps.host.outputs.host != 'vercel'
         with:
           path: _site
-      - uses: actions/upload-artifact@v4
-        if: steps.host.outputs.host == 'vercel'
-        with:
-          name: site
-          path: _site
-          retention-days: 1
 
   deploy:
     name: Deploy
     needs: [check, build]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      deployments: read
       pages: write
       id-token: write
     environment:
       name: ${{ needs.build.outputs.host == 'vercel' && 'vercel' || 'github-pages' }}
-      url: ${{ steps.deployment.outputs.page_url || steps.vercel.outputs.url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         if: needs.build.outputs.host != 'vercel'
         uses: actions/deploy-pages@v4
-      - uses: actions/checkout@v4
-        if: needs.build.outputs.host == 'vercel'
-      - uses: actions/download-artifact@v4
-        if: needs.build.outputs.host == 'vercel'
-        with:
-          name: site
-          path: _site
-      - name: Deploy to Vercel
-        id: vercel
+      - name: Wait for Vercel to deploy it
+        # Vercel's GitHub app deploys every push to main and reports back to
+        # GitHub as a deployment; this waits for its report on the new commit.
         if: needs.build.outputs.host == 'vercel'
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          REPO: ${{ github.event.repository.name }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.build.outputs.sha }}
         run: |
-          set -euo pipefail
-          if [ -z "${VERCEL_TOKEN:-}" ]; then
-            echo "::error::This site is hosted on Vercel, but the repository has no VERCEL_TOKEN secret. Add your Vercel token in Bridge (Settings → Hosting)."
-            exit 1
+          if [ -z "$SHA" ]; then echo "Nothing new was committed, so there is nothing for Vercel to deploy."; exit 0; fi
+          vercel='[.[] | select(.creator.login | startswith("vercel"))]'
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/deployments?per_page=100" --jq "$vercel | length")" = "0" ]; then
+            echo "::notice::This repository isn't linked to Vercel yet. Link it from Bridge (Live site, Link to Vercel); Vercel then deploys every sync."
+            exit 0
           fi
-          api() { curl -fsS -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" "$@"; }
-          # Vercel accounts are teams; work in the token's own.
-          team=$(api https://api.vercel.com/v2/user | jq -r '.user.defaultTeamId // empty')
-          scope=${team:+teamId=$team}
-          # One Vercel project per repository, named after it.
-          name=$(echo "$REPO" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/-{3,}/--/g; s/^-+|-+$//g' | cut -c1-100)
-          project=$(api "https://api.vercel.com/v9/projects/$name?$scope" ||
-            api -X POST -d "{\"name\":\"$name\",\"framework\":null}" "https://api.vercel.com/v11/projects?$scope")
-          export VERCEL_PROJECT_ID=$(jq -r .id <<<"$project") VERCEL_ORG_ID=$(jq -r .accountId <<<"$project")
-          # Bridge reads the export report from its own site to check the copy is up.
-          echo '{"headers":[{"source":"/export-report.json","headers":[{"key":"Access-Control-Allow-Origin","value":"*"}]}]}' > _site/vercel.json
-          npx --yes vercel@65.15.0 deploy _site --prod --yes --token "$VERCEL_TOKEN"
-          # The address it is served at: a custom domain if it has one, else its vercel.app one.
-          domain=$(api "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/domains?production=true&redirects=false&$scope" |
-            jq -r '[.domains[] | select(.redirect == null)] | (map(select(.apexName != "vercel.app")) + .) | .[0].name // empty')
-          if [ -n "$domain" ]; then echo "url=https://$domain/" >> "$GITHUB_OUTPUT"; echo "Live at https://$domain/"; fi
-      - name: Remember the Vercel address in .site.json
-        # Bridge shows the site at this address. Pushes made with the workflow
-        # token don't start another run, so this can't loop.
-        if: needs.build.outputs.host == 'vercel' && steps.vercel.outputs.url != ''
-        run: |
-          url="${{ steps.vercel.outputs.url }}"
-          if [ "$(jq -r '.liveUrl // empty' .site.json)" = "$url" ]; then exit 0; fi
-          jq --arg u "$url" '.liveUrl = $u' .site.json > .site.json.new && mv .site.json.new .site.json
-          git add .site.json
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Hosted at $url"
-          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 3; done
-          echo "::warning::Couldn't save the address to .site.json; the site is still deployed"
+          for i in $(seq 1 60); do
+            dep=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$SHA&per_page=20" --jq "$vercel | .[0].id // empty")
+            if [ -n "$dep" ]; then
+              state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$dep/statuses?per_page=1" --jq '.[0].state // "pending"')
+              case "$state" in
+                success) echo "Vercel deployed $SHA."; exit 0 ;;
+                failure|error) echo "::error::Vercel couldn't deploy this version. Open the project on Vercel to see why."; exit 1 ;;
+              esac
+            fi
+            sleep 10
+          done
+          if [ -z "$dep" ]; then echo "::error::Vercel didn't pick up this version. Check that the project on Vercel is linked to this repository and deploys main."; exit 1; fi
+          echo "::warning::Vercel is still deploying this version; it will be live shortly."
       - name: Remember this version as published
         run: echo "${{ needs.check.outputs.fingerprint }}" > .site-fingerprint
       - uses: actions/cache/save@v4

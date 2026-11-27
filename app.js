@@ -217,7 +217,10 @@ async function loadStatus(p) {
   const [runs, pages, deployments, workflow] = await Promise.all([
     gh(`/repos/${full}/actions/workflows/${workflowOf(p)}/runs?per_page=12`).catch(() => ({ workflow_runs: [] })),
     onVercel(p) ? null : gh(`/repos/${full}/pages`).catch((err) => (err.status === 404 ? { missing: true } : null)),
-    gh(`/repos/${full}/deployments?environment=${onVercel(p) ? "vercel" : "github-pages"}&per_page=1`).catch(() => []),
+    // On Vercel, the deployments Vercel's GitHub app reports; they also show the repo is linked.
+    onVercel(p)
+      ? gh(`/repos/${full}/deployments?per_page=30`).then((ds) => ds.filter((d) => d.creator?.login?.startsWith("vercel")), () => [])
+      : gh(`/repos/${full}/deployments?environment=github-pages&per_page=1`).catch(() => []),
     gh(`/repos/${full}/actions/workflows/${workflowOf(p)}`).catch(() => null),
   ]);
   p.runs = runs.workflow_runs || [];
@@ -225,6 +228,7 @@ async function loadStatus(p) {
   p.jobs = new Map(p.runs.map((r, i) => [r.id, jobs[i]]));
   p.pages = pages;
   p.lastDeploy = deployments[0]?.created_at || null;
+  if (onVercel(p)) p.vercelLinked = deployments.length > 0;
   p.paused = !!workflow?.state && workflow.state !== "active";
   // The export report lives on the live site, so fetching it doubles as an
   // uptime check (GitHub Pages allows cross-origin reads; on Vercel the workflow allows them).
@@ -319,6 +323,8 @@ function model(p) {
   if (m.deploy === "skip") m.deploy = "idle";
   // The deploy job sits queued until the export finishes.
   if (m.export === "busy" && m.deploy === "busy") m.deploy = "idle";
+  // On Vercel nothing ships until the repository is linked to Vercel, whatever the workflow says.
+  if (onVercel(p) && p.loaded && !p.vercelLinked && m.deploy === "ok") m.deploy = "idle";
   if (m.export === "skip") m.export = "idle";
   const pstatus = p.pages?.status ?? (p.lastDeploy ? "built" : null);
   m.live = p.pages?.missing ? "err" : m.deploy === "busy" ? "busy" : pstatus === "built" ? "ok" : pstatus === "errored" ? "err" : "idle";
@@ -370,7 +376,7 @@ function nextCheck() {
 
 function liveUrl(p) {
   // On Vercel the workflow records the address after the first deploy; until then, the likely one.
-  if (onVercel(p)) return p.config.liveUrl || `https://${p.full.split("/")[1].toLowerCase()}.vercel.app/`;
+  if (onVercel(p)) return p.vercelUrl || vercelCandidates(p)[0];
   if (p.pages?.html_url) return p.pages.html_url.replace(/\/?$/, "/");
   if (p.config.domain) return `https://${p.config.domain}/`;
   const [owner, repo] = p.full.split("/");
@@ -494,7 +500,13 @@ function renderNodes(p, m) {
   const live = node("live");
   const url = liveUrl(p);
   live.className = "node" + (m.live === "busy" ? " is-busy" : m.live === "err" ? " is-err" : "");
-  live.innerHTML = `${head("live", "Live site", m.live, { ok: "Online", busy: "Updating", err: p.pages?.missing ? "Pages off" : "Error", idle: "Not yet" }[m.live])}
+  // A Vercel site needs its repository linked to Vercel once; until Bridge sees Vercel
+  // deploy it, the step says how. If Vercel named it differently, Settings takes the address.
+  const vercelNote = !onVercel(p) ? ""
+    : !p.vercelLinked ? `<div class="box"><a class="pill pill-btn" href="${esc(vercelImportUrl(p.full))}" target="_blank" rel="noopener">Link to Vercel<i class="tri right"></i></a><p class="muted">One click on Vercel; from then on Vercel deploys every sync.</p></div>`
+    : p.lastDeploy && !p.liveUp ? `<div class="box"><p class="muted">Can't find the site's address on Vercel. Add it in Settings.</p></div>` : "";
+  live.innerHTML = `${head("live", "Live site", m.live, { ok: "Online", busy: "Updating", err: p.pages?.missing ? "Pages off" : "Error", idle: onVercel(p) && !p.vercelLinked ? "Not linked" : "Not yet" }[m.live])}
+    ${vercelNote}
     <div class="box">
       ${row("Address", `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(host(url))}</a>`)}
       ${row("Serving", r ? `${count("live-pages", r.pages.length)} pages` : "–")}
@@ -1073,7 +1085,7 @@ async function connect(e) {
   e.preventDefault();
   const err = $("#connect-error");
   err.hidden = true;
-  let framerUrl, domain, full, isNew, vercelToken = null;
+  let framerUrl, domain, full, isNew, vercel = false;
   try {
     framerUrl = normalizeFramerUrl($("#framer-url").value);
     domain = normalizeDomain($("#domain").value);
@@ -1086,11 +1098,8 @@ async function connect(e) {
       full = $("#repo-select").value;
       if (!full) throw new Error("Pick a repository.");
     }
-    if (connectHost() === "vercel") {
-      vercelToken = $("#vercel-token").value.trim() || store.get(VERCEL_TOKEN_KEY);
-      if (!vercelToken) throw new Error("Paste your Vercel token: private repositories are hosted on Vercel.");
-      domain = null;
-    }
+    vercel = connectHost() === "vercel";
+    if (vercel) domain = null;
   } catch (ex) {
     err.textContent = ex.message;
     err.hidden = false;
@@ -1125,20 +1134,14 @@ async function connect(e) {
       step.done();
     }
 
-    if (vercelToken) {
-      // Before the workflow is committed, so its first run can deploy.
-      step = progressStep("Saving your Vercel token to the repository");
-      await putSecret(full, SECRET.vercel, vercelToken);
-      store.set(VERCEL_TOKEN_KEY, vercelToken);
-      step.done("The site will be hosted on Vercel");
-    } else {
+    if (!vercel) {
       step = progressStep("Turning on GitHub Pages");
       await enablePages(full, domain);
       step.done(domain ? `Custom domain ${domain} set` : "");
     }
 
     step = progressStep("Installing the sync workflow");
-    const config = { framerUrl, domain: domain || undefined, host: vercelToken ? "vercel" : undefined, connectedAt: new Date().toISOString(), version: 2 };
+    const config = { framerUrl, domain: domain || undefined, host: vercel ? "vercel" : undefined, connectedAt: new Date().toISOString(), version: 2 };
     // Reconnecting a repo set up with the old names replaces those files.
     const files = installFiles(t, config, !isNew && (await readConfig(full).catch(() => null))?.legacy);
     const hasReadme = await gh(`/repos/${full}/contents/README.md`).then((f) => f.size > 60, () => false);
@@ -1157,7 +1160,7 @@ async function connect(e) {
     refreshProject(full);
     const done = progressStep(domain
       ? `Almost there: add a DNS record pointing ${domain} at ${me.login.toLowerCase()}.github.io`
-      : vercelToken ? "Connected. The first sync deploys to Vercel; its address shows here once it's live."
+      : vercel ? "Connected. Once the first sync finishes, click Link to Vercel on the Live site step: one click on Vercel, and every sync deploys there."
       : "Connected. Close this to watch the first sync.");
     done.done();
   } catch (ex) {
@@ -1176,11 +1179,15 @@ function friendly(err) {
 }
 
 // The design project (link + API key) lives only in the repo's Actions secrets.
-const SECRET = { project: "SITE_PROJECT", key: "SITE_API_KEY", vercel: "VERCEL_TOKEN" };
+const SECRET = { project: "SITE_PROJECT", key: "SITE_API_KEY" };
 // Private repositories are hosted on Vercel: GitHub Pages on a private repo needs a
-// paid GitHub plan. The token stays in this browser and goes to each such repo as a secret.
-const VERCEL_TOKEN_KEY = "framer-bridge:vercel-token";
+// paid GitHub plan. No token is involved: the repository is linked to a Vercel project
+// once, on Vercel, and Vercel's GitHub app deploys site/ on every sync's push.
 const onVercel = (p) => p.config.host === "vercel";
+/** Vercel's page for importing this repository as a project that serves site/. */
+const vercelImportUrl = (full) => `https://vercel.com/new/import?s=${encodeURIComponent(`https://github.com/${full}`)}&project-name=${encodeURIComponent(full.split("/")[1].toLowerCase())}&root-directory=site`;
+/** Where a Vercel site may be: the address saved for it, else its likely vercel.app one. */
+const vercelCandidates = (p) => [...new Set([p.config.liveUrl, `https://${p.full.split("/")[1].toLowerCase()}.vercel.app/`].filter(Boolean))];
 
 async function secretNames(full) {
   const r = await gh(`/repos/${full}/actions/secrets?per_page=100`);
@@ -1225,7 +1232,8 @@ function openSettings(full) {
   $("#set-framer-url").value = p.config.framerUrl;
   $("#set-domain").value = p.config.domain || "";
   $(`input[name="set-host"][value="${onVercel(p) ? "vercel" : "pages"}"]`).checked = true;
-  $("#set-vercel-token").value = "";
+  $("#set-vercel-url").value = p.config.liveUrl || "";
+  $("#set-vercel-link").href = vercelImportUrl(full);
   showSettingsHost();
   $("#set-project").value = "";
   $("#set-api-key").value = "";
@@ -1258,15 +1266,15 @@ async function saveSettings(e) {
     if ((project || apiKey) && !(apiKey || settingsSecrets.has(SECRET.key))) throw new Error("Add the API key too.");
     const host = $('input[name="set-host"]:checked').value;
     const moved = host !== (onVercel(p) ? "vercel" : "pages");
-    const typedToken = $("#set-vercel-token").value.trim();
-    const vercelToken = host === "vercel" ? typedToken || (settingsSecrets.has(SECRET.vercel) ? null : store.get(VERCEL_TOKEN_KEY)) : null;
-    if (host === "vercel" && !vercelToken && !settingsSecrets.has(SECRET.vercel)) throw new Error("Paste your Vercel token to host this site on Vercel.");
+    let vercelUrl = $("#set-vercel-url").value.trim();
+    if (vercelUrl && !/^https?:\/\//.test(vercelUrl)) vercelUrl = "https://" + vercelUrl;
+    if (vercelUrl) vercelUrl = new URL(vercelUrl).origin + "/";
     const config = { ...p.config, framerUrl, domain: host === "vercel" ? undefined : domain || undefined, host: host === "vercel" ? "vercel" : undefined };
-    // Moving back to Pages forgets the Vercel address.
-    if (host !== "vercel") delete config.liveUrl;
+    // The address on Vercel when Bridge can't find it by itself; moving back to Pages forgets it.
+    if (host === "vercel" && vercelUrl) config.liveUrl = vercelUrl;
+    else delete config.liveUrl;
     if (host === "pages" && (moved || domain !== (p.config.domain || ""))) await enablePages(p.full, domain);
     // Secrets first, so the sync this commit starts already has them.
-    if (vercelToken) { await putSecret(p.full, SECRET.vercel, vercelToken); store.set(VERCEL_TOKEN_KEY, vercelToken); }
     if (project) await putSecret(p.full, SECRET.project, project);
     if (apiKey) await putSecret(p.full, SECRET.key, apiKey);
     // A new host also needs the latest workflow, which knows how to deploy there.
@@ -1283,7 +1291,7 @@ async function saveSettings(e) {
     // A full sync, so the project is saved (or the site moved) now rather than at the next publish.
     if (project || apiKey || moved) await dispatch(p.full, true).catch(() => {});
     $("#settings-dialog").close();
-    toast(moved ? `Saved. Deploying to ${host === "vercel" ? "Vercel" : "GitHub Pages"} now.` : project || apiKey ? "Saved. Syncing the site and project now." : "Saved. Re-exporting now.");
+    toast(moved && host === "vercel" ? "Saved. Now link it to Vercel: Live site, Link to Vercel." : moved ? "Saved. Deploying to GitHub Pages now." : project || apiKey ? "Saved. Syncing the site and project now." : "Saved. Re-exporting now.");
     refreshProject(p.full);
   } catch (ex) {
     err.textContent = friendly(ex);
@@ -2463,9 +2471,6 @@ function showConnectHost() {
   const vercel = connectHost() === "vercel";
   $("#pages-fields").hidden = vercel;
   $("#vercel-fields").hidden = !vercel;
-  const saved = Boolean(store.get(VERCEL_TOKEN_KEY));
-  $(".vercel-token-field").hidden = saved;
-  $(".vercel-token-saved").hidden = !saved;
 }
 $("#repo-private").addEventListener("change", showConnectHost);
 $("#repo-select").addEventListener("change", showConnectHost);

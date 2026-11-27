@@ -41,14 +41,20 @@ site to a GitHub repository and keeps a GitHub Pages copy of it in sync.
 ## Private repositories: Vercel
 
 GitHub Pages on a private repository needs a paid GitHub plan, so Bridge hosts a
-site connected to a private repository on Vercel instead. The connect dialog asks
-for a [Vercel token](https://vercel.com/account/tokens) once; Bridge keeps it in the
-browser and stores it in the repository as the `VERCEL_TOKEN` secret, and writes
-`"host": "vercel"` to `.site.json`. The sync workflow then exports the site as usual
-and deploys it to a Vercel project named after the repository (created on the first
-deploy, in the token's default team), and records the site's address in
-`.site.json` as `liveUrl`. A custom domain is added in the project's settings on
-Vercel. Any connection can move between GitHub Pages and Vercel in its Settings.
+site connected to a private repository on Vercel instead (`"host": "vercel"` in
+`.site.json`). No token is involved. After the first sync, the project's Live site
+step shows **Link to Vercel**: it opens Vercel's import page for the repository
+with `site/` as the folder to serve, and one click there links it (the first time,
+Vercel asks to install its GitHub app). From then on Vercel's GitHub app deploys
+`site/` every time the sync commits a new export, and the sync's Deploy step waits
+for Vercel to report that deploy. On Vercel the export is committed under the
+repository owner's name, since Vercel's free plan only deploys a private
+repository's commits written by its owner.
+
+Bridge finds the site at `<repository>.vercel.app`; if Vercel gave it another name,
+or it has a custom domain (added in the project's settings on Vercel), enter that
+address in the connection's Settings. Any connection can move between GitHub Pages
+and Vercel in its Settings.
 
 ## Linking repositories
 

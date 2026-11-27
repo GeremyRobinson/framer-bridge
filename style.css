@@ -270,6 +270,7 @@ input.pill::placeholder { color: var(--faint); }
 .meter i { display: block; height: 100%; width: 35%; background: var(--text); animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .site-link { text-decoration: none; }
+.node a.pill { text-decoration: none; }
 .site-link:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- connection map */

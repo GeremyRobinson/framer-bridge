@@ -204,13 +204,7 @@
         </div>
         <!-- Private repositories are hosted on Vercel: GitHub Pages on a private repo needs a paid GitHub plan. -->
         <div id="vercel-fields" hidden>
-          <p class="host-note"><span class="node-state"><i class="dot ok"></i>Hosted on Vercel</span> <span class="muted">Private repositories are served by Vercel, since GitHub Pages on a private repository needs a paid GitHub plan.</span></p>
-          <div class="vercel-token-field">
-            <label for="vercel-token">Vercel token</label>
-            <input id="vercel-token" class="pill mono" type="password" autocomplete="off" placeholder="Paste once; Bridge remembers it">
-            <p class="muted"><a href="https://vercel.com/account/tokens" target="_blank" rel="noopener">Create a token</a> on Vercel. It stays in this browser and is stored as an encrypted secret in the repository.</p>
-          </div>
-          <p class="muted vercel-token-saved" hidden>Using your saved Vercel token.</p>
+          <p class="host-note"><span class="node-state"><i class="dot ok"></i>Hosted on Vercel</span> <span class="muted">Private repositories are served by Vercel, since GitHub Pages on a private repository needs a paid GitHub plan. After the first sync, link the repository to Vercel with one click; from then on Vercel deploys every sync. No token needed.</span></p>
         </div>
         <p id="connect-error" class="error" hidden></p>
         <div class="dialog-foot">
@@ -244,10 +238,9 @@
         <input id="set-domain" class="pill mono" placeholder="www.example.com">
       </div>
       <div id="set-vercel-fields" hidden>
-        <p class="muted">Add a custom domain in the project's settings on Vercel; Bridge picks it up on the next sync.</p>
-        <label for="set-vercel-token">Vercel token</label>
-        <input id="set-vercel-token" class="pill mono" type="password" autocomplete="off" placeholder="Paste to add or replace">
-        <p class="muted"><a href="https://vercel.com/account/tokens" target="_blank" rel="noopener">Create a token</a> on Vercel. It stays in this browser and is stored as an encrypted secret in the repository.</p>
+        <p class="muted">Vercel deploys this repository's <span class="mono">site/</span> folder on every sync, once the repository is linked to a Vercel project. <a id="set-vercel-link" target="_blank" rel="noopener">Link it to Vercel</a> (one click there), and add a custom domain in the project's settings on Vercel.</p>
+        <label for="set-vercel-url">Site address on Vercel <span class="muted">(if Bridge can't find it)</span></label>
+        <input id="set-vercel-url" class="pill mono" type="text" inputmode="url" placeholder="your-site.vercel.app" autocomplete="off">
       </div>
       <h2 class="label set-section">Project data <span class="node-state"><i class="dot" id="set-project-dot"></i><span id="set-project-state" class="mono">checking…</span></span></h2>
       <p class="muted">Adds the whole Framer project to the repo on every sync: pages and layers, CMS, code files, styles and images. In Framer, open the project, then Settings → API Keys.</p>
