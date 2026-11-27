@@ -57,6 +57,14 @@ or it has a custom domain (added in the project's settings on Vercel), enter tha
 address in the connection's Settings. Any connection can move between GitHub Pages
 and Vercel in its Settings.
 
+## Domains
+
+Domains in the side menu (or the Domains row on the Live card) lists the site's custom domains and checks each one live over DNS-over-HTTPS. For a domain that does not point here yet, it says where the domain's DNS is managed (Squarespace Domains, Cloudflare, Vercel and so on) and shows the exact records to change, with Copy buttons. It suggests the domain the Framer site is published on, read from the exported homepage.
+
+Bridge never changes DNS records itself. Only the web records it shows need to change; email records (MX, SPF, DKIM, DMARC) stay as they are. Once every domain is green, remove the domain from the site in Framer.
+
+On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom domain. On Vercel the domains are saved to `.site.json`; to attach them to the Vercel project from Bridge, paste a Vercel token in the dialog (it is kept in this browser only). Without one, add them in the Vercel project's Domains settings.
+
 ## Linking repositories
 
 A GitHub repository can be a source too: a CMS content repo, a ledger's data,

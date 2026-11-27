@@ -100,6 +100,7 @@
           <a id="a-repo" target="_blank" rel="noopener">Repository</a>
           <a id="a-run" target="_blank" rel="noopener">Run log</a>
           <button data-action="settings"><span>Settings</span></button>
+          <button data-action="domains"><span>Domains</span></button>
           <button data-action="pause"><span id="pause-label">Pause auto-sync</span></button>
           <p id="scan-status" class="muted"></p>
         </aside>
@@ -220,6 +221,37 @@
   </dialog>
 
   <!-- Settings dialog -->
+  <!-- Domains: add a custom domain to a site and see exactly which records to set where its DNS lives. -->
+  <dialog id="domains-dialog">
+    <div class="sheet">
+      <div class="dialog-head">
+        <h2 class="label" id="domains-title">Domains</h2>
+        <button type="button" class="link" data-close>Close</button>
+      </div>
+      <p class="muted" id="domains-host"></p>
+      <div id="domains-suggest" class="domains-suggest" hidden></div>
+      <form id="domains-add" class="domains-add">
+        <label for="domains-name" class="sr">Domain</label>
+        <input id="domains-name" class="pill mono" type="text" inputmode="url" placeholder="www.example.com" autocomplete="off">
+        <button type="submit" class="pill pill-btn">Add<i class="tri right"></i></button>
+      </form>
+      <div id="domains-vercel" class="domains-vercel" hidden>
+        <div id="domains-token-form">
+          <label for="domains-token">Vercel token <span class="muted">(once, to add domains to the site's Vercel project)</span></label>
+          <div class="domains-add">
+            <input id="domains-token" class="pill mono" type="password" autocomplete="off" placeholder="Paste once; it stays in this browser">
+            <button type="button" class="pill pill-btn" id="domains-token-save">Save<i class="tri right"></i></button>
+          </div>
+          <p class="muted"><a href="https://vercel.com/account/tokens" target="_blank" rel="noopener">Create a token</a> on Vercel. Without one, add each domain in the project's Domains settings on Vercel yourself; Bridge still shows the records and checks them.</p>
+        </div>
+        <p class="muted" id="domains-token-saved" hidden>Vercel connected. <button type="button" class="link" id="domains-token-forget">Forget the token</button></p>
+      </div>
+      <p id="domains-error" class="error" hidden></p>
+      <ol id="domains-list" class="domains-list"></ol>
+      <p class="muted domains-foot">Only change the records shown here; leave email records (MX, TXT) as they are. Once every domain is green, remove the domain from the site in Framer (Site Settings, Domains).</p>
+    </div>
+  </dialog>
+
   <dialog id="settings-dialog">
     <form id="settings-form" method="dialog" class="sheet">
       <div class="dialog-head">

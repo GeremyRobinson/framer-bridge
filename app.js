@@ -518,6 +518,7 @@ function renderNodes(p, m) {
     ${vercelNote}
     <div class="box">
       ${row("Address", `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(host(url))}</a>`)}
+      ${row("Domains", `<button type="button" class="link" data-action="domains">${esc(siteDomains(p).join(", ") || "Add a domain")}</button>`)}
       ${row("Serving", r ? `${count("live-pages", r.pages.length)} pages` : "–")}
       ${row("Mode", r ? (r.mode === "static" ? "Plain HTML" : "Interactive") : "–")}
     </div>
@@ -2024,6 +2025,230 @@ $("#add-btn").addEventListener("click", () => {
   if (!pop.hidden) $("#add-site input[name=site]")?.focus();
 });
 
+// ------------------------------------------------------------------ domains
+// Custom domains for a site. Bridge adds a domain on the site's host (GitHub Pages,
+// or the site's Vercel project with a Vercel token saved in this browser), then shows
+// exactly which records to set where the domain's DNS lives and checks them live
+// over DNS-over-HTTPS until each domain points at the site. It never changes DNS
+// itself: registrars like Squarespace have no API for it. Only website records are
+// listed, so email records stay as they are.
+
+const VERCEL_TOKEN_KEY = "framer-bridge:vercel-token";
+const PAGES_IPS = ["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"];
+// Two-part endings a domain can be registered under, so example.co.uk is a root domain.
+const SECOND_LEVEL = /\.(co|com|org|net|gov|ac|edu)\.(uk|au|nz|jp|br|za|mx|in)$/;
+const rootDomain = (d) => d.split(".").slice(SECOND_LEVEL.test(d) ? -3 : -2).join(".");
+const isRoot = (d) => rootDomain(d) === d;
+let domainsFor = null;
+
+/** Vercel's REST API with the token saved in this browser, in the token's default team. */
+let vercelTeam;
+async function vercelApi(path, { method = "GET", body } = {}) {
+  const token = store.get(VERCEL_TOKEN_KEY);
+  if (!token) throw new Error("No Vercel token saved.");
+  const call = async (url) => {
+    const res = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(new Error(data?.error?.message || `Vercel said ${res.status}`), { status: res.status, code: data?.error?.code });
+    return data;
+  };
+  vercelTeam ??= (await call("https://api.vercel.com/v2/user")).user?.defaultTeamId || "";
+  return call(`https://api.vercel.com${path}${path.includes("?") ? "&" : "?"}${vercelTeam ? `teamId=${vercelTeam}` : ""}`);
+}
+const vercelProject = (p) => p.full.split("/")[1].toLowerCase();
+
+/** DNS records as the world sees them, through Google's public resolver. */
+async function lookup(name, type) {
+  const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
+  const code = { A: 1, CNAME: 5, NS: 2 }[type];
+  return (r?.Answer || []).filter((a) => a.type === code).map((a) => a.data.replace(/\.$/, "").toLowerCase());
+}
+/** Who a domain's DNS records point at. */
+function whoServes(a, cname) {
+  const has = (re) => cname.some((c) => re.test(c)) || a.some((ip) => re.test(ip));
+  if (has(/vercel-dns(-\d+)?\.com$|^76\.76\.21\.|^216\.198\.79\.|^64\.29\.17\./)) return "Vercel";
+  if (has(/github\.io$|^185\.199\.(108|109|110|111)\.153$/)) return "GitHub Pages";
+  if (has(/framer\.(app|website)$|^31\.43\.16[01]\./)) return "Framer";
+  if (has(/squarespace\.com$|^198\.185\.159\.|^198\.49\.23\./)) return "Squarespace";
+  if (has(/wixdns\.net$|wix\.com$/)) return "Wix";
+  if (has(/webflow\.io$|webflow\.com$/)) return "Webflow";
+  return a.length || cname.length ? "somewhere else" : null;
+}
+/** Where a domain's DNS is managed, from its nameservers. */
+function dnsHost(ns) {
+  const n = ns.join(" ");
+  const known = [[/googledomains\.com/, "Squarespace Domains"], [/squarespacedns/, "Squarespace"], [/cloudflare\.com/, "Cloudflare"], [/domaincontrol\.com/, "GoDaddy"],
+    [/registrar-servers\.com/, "Namecheap"], [/awsdns/, "Amazon Route 53"], [/vercel-dns\.com/, "Vercel"], [/porkbun\.com/, "Porkbun"], [/hover\.com/, "Hover"], [/gandi\.net/, "Gandi"]];
+  return known.find(([re]) => re.test(n))?.[1] || (ns[0] ? ns[0] : "your domain's DNS provider");
+}
+
+/** The records a domain needs to point at the site. */
+function wantedRecords(p, d, vercelConfig) {
+  if (onVercel(p)) {
+    const ips = vercelConfig?.recommendedIPv4?.[0]?.value || ["76.76.21.21"];
+    const cname = (vercelConfig?.recommendedCNAME?.[0]?.value || "cname.vercel-dns.com").replace(/\.$/, "");
+    return isRoot(d) ? ips.map((v) => ({ type: "A", value: v })) : [{ type: "CNAME", value: cname }];
+  }
+  return isRoot(d) ? PAGES_IPS.map((v) => ({ type: "A", value: v })) : [{ type: "CNAME", value: `${p.full.split("/")[0].toLowerCase()}.github.io` }];
+}
+const siteDomains = (p) => (onVercel(p) ? p.config.domains || [] : p.config.domain ? [p.config.domain] : []);
+
+async function saveDomains(p, domains) {
+  const config = { ...p.config };
+  if (onVercel(p)) config.domains = domains.length ? domains : undefined;
+  else {
+    config.domain = domains[0] || undefined;
+    await enablePages(p.full, config.domain);
+  }
+  await commitFiles(p.full, { [CONFIG_PATH]: configFile(config) }, "Update domains");
+  p.config = config;
+  saveCache();
+}
+
+function openDomains(full) {
+  const p = projects.get(full);
+  domainsFor = full;
+  $("#domains-title").textContent = `Domains · ${full.split("/")[1]}`;
+  $("#domains-host").textContent = onVercel(p)
+    ? "Hosted on Vercel. A site can have several domains, say example.com and www.example.com."
+    : "Hosted on GitHub Pages, which serves one custom domain per site (it also answers on the www or bare version once both point here).";
+  $("#domains-vercel").hidden = !onVercel(p);
+  const saved = Boolean(store.get(VERCEL_TOKEN_KEY));
+  $("#domains-token-form").hidden = saved;
+  $("#domains-token-saved").hidden = !saved;
+  $("#domains-error").hidden = true;
+  $("#domains-name").value = "";
+  $("#domains-dialog").showModal();
+  renderDomains(p);
+}
+
+async function renderDomains(p) {
+  if (domainsFor !== p.full) return;
+  const list = $("#domains-list");
+  // With a Vercel token, the project's domains on Vercel are the list.
+  let domains = siteDomains(p);
+  if (onVercel(p) && store.get(VERCEL_TOKEN_KEY)) {
+    try {
+      const r = await vercelApi(`/v9/projects/${vercelProject(p)}/domains?production=true&limit=50`);
+      domains = [...new Set([...r.domains.filter((d) => d.apexName !== "vercel.app").map((d) => d.name), ...domains])];
+    } catch (err) { showDomainsError(err); }
+  }
+  // The domain the Framer site itself is published on, read from the exported homepage.
+  suggestFramerDomain(p, domains);
+  if (!domains.length) { list.innerHTML = `<li class="muted">No custom domain yet. The site is at <span class="mono">${esc(host(liveUrl(p)))}</span>.</li>`; return; }
+  list.innerHTML = domains.map((d) => `<li class="domain" data-domain="${esc(d)}"><div class="domain-head"><b class="mono">${esc(d)}</b><span class="domain-state"><i class="dot busy"></i>Checking</span><button type="button" class="link" data-remove-domain="${esc(d)}">Remove</button></div></li>`).join("");
+  for (const d of domains) checkDomain(p, d);
+}
+
+async function checkDomain(p, d) {
+  let config = null;
+  if (onVercel(p) && store.get(VERCEL_TOKEN_KEY)) config = await vercelApi(`/v6/domains/${d}/config`).catch(() => null);
+  const [a, cname, ns] = await Promise.all([lookup(d, "A"), lookup(d, "CNAME"), lookup(rootDomain(d), "NS")]);
+  const wanted = wantedRecords(p, d, config);
+  const target = onVercel(p) ? "Vercel" : "GitHub Pages";
+  const serves = whoServes(a, cname);
+  const ok = serves === target;
+  const el = [...$$("#domains-list .domain")].find((x) => x.dataset.domain === d);
+  if (!el || domainsFor !== p.full) return;
+  const name = isRoot(d) ? "@" : d.slice(0, -rootDomain(d).length - 1);
+  const now = cname.length ? `CNAME ${cname[0]}` : a.length ? `A ${a.join(", ")}` : "no records";
+  el.querySelector(".domain-state").innerHTML = ok ? '<i class="dot ok"></i>Points here' : serves ? `<i class="dot err"></i>Points to ${esc(serves)}` : '<i class="dot"></i>Not set up';
+  el.insertAdjacentHTML("beforeend", ok ? "" : `
+    <p class="muted">At ${esc(dnsHost(ns))}, for <span class="mono">${esc(rootDomain(d))}</span>, ${a.length || cname.length ? `replace the ${isRoot(d) ? "A" : "CNAME or A"} records for` : "add these records for"} <span class="mono">${esc(name)}</span>${a.length || cname.length ? " with" : ""}:</p>
+    <div class="records mono">${wanted.map((r) => `<span>${r.type}</span><span>${esc(name)}</span><span>${esc(r.value)}</span><button type="button" class="copy" data-copy="${esc(r.value)}">Copy</button>`).join("")}</div>
+    <p class="now mono">Now: ${esc(now)}</p>`);
+}
+
+function suggestFramerDomain(p, domains) {
+  const box = $("#domains-suggest");
+  box.hidden = true;
+  gh(`/repos/${p.full}/contents/site/index.html`).then((f) => {
+    const html = b64decode(f.content);
+    const canon = html.match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/)?.[1];
+    const d = canon && new URL(canon).hostname.toLowerCase();
+    if (!d || /framer\.(app|website|ai)$|\.github\.io$|\.vercel\.app$/.test(d) || domains.includes(d) || domainsFor !== p.full) return;
+    // On Vercel, bring the bare and the www version over together.
+    const pair = onVercel(p) ? [...new Set([d, d.startsWith("www.") ? d.slice(4) : `www.${d}`])] : [d];
+    box.innerHTML = `<span>The Framer site is published on <span class="mono">${esc(d)}</span>.</span><button type="button" class="pill pill-btn" data-move-domains="${esc(pair.join(" "))}">Move ${pair.length > 1 ? "them" : "it"} here<i class="tri right"></i></button>`;
+    box.hidden = false;
+  }, () => {});
+}
+
+function showDomainsError(err) {
+  const el = $("#domains-error");
+  el.textContent = err.status === 403 || err.status === 401 ? "Vercel refused the token. Check it on Vercel, or forget it and paste a new one." : err.code === "domain_already_in_use" ? "That domain is already used by another Vercel project." : friendly(err);
+  el.hidden = false;
+}
+
+async function addDomains(names) {
+  const p = projects.get(domainsFor);
+  $("#domains-error").hidden = true;
+  try {
+    for (const raw of names) {
+      const d = normalizeDomain(raw);
+      if (!d || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw new Error(`"${raw}" isn't a domain.`);
+      if (onVercel(p) && store.get(VERCEL_TOKEN_KEY)) {
+        await vercelApi(`/v10/projects/${vercelProject(p)}/domains`, { method: "POST", body: { name: d } }).catch((err) => {
+          if (err.code !== "domain_already_exists" && err.status !== 409) throw err;
+        });
+      }
+    }
+    const added = names.map(normalizeDomain);
+    await saveDomains(p, onVercel(p) ? [...new Set([...siteDomains(p), ...added])] : [added[0]]);
+    if (onVercel(p) && !store.get(VERCEL_TOKEN_KEY)) toast("Saved. Also add it in the project's Domains settings on Vercel.");
+    else toast(`Added ${added.join(" and ")}`);
+    $("#domains-name").value = "";
+    renderDomains(p);
+  } catch (err) {
+    showDomainsError(err);
+  }
+}
+
+async function removeDomain(d) {
+  const p = projects.get(domainsFor);
+  try {
+    if (onVercel(p) && store.get(VERCEL_TOKEN_KEY)) await vercelApi(`/v9/projects/${vercelProject(p)}/domains/${d}`, { method: "DELETE" }).catch((err) => { if (err.status !== 404) throw err; });
+    await saveDomains(p, siteDomains(p).filter((x) => x !== d));
+    toast(`Removed ${d}`);
+    renderDomains(p);
+  } catch (err) {
+    showDomainsError(err);
+  }
+}
+
+$("#domains-add").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("#domains-name").value.trim();
+  if (v) addDomains([v]);
+});
+$("#domains-token-save").addEventListener("click", () => {
+  const v = $("#domains-token").value.trim();
+  if (!v) return;
+  store.set(VERCEL_TOKEN_KEY, v);
+  vercelTeam = undefined;
+  $("#domains-token").value = "";
+  $("#domains-token-form").hidden = true;
+  $("#domains-token-saved").hidden = false;
+  renderDomains(projects.get(domainsFor));
+});
+$("#domains-token-forget").addEventListener("click", () => {
+  store.del(VERCEL_TOKEN_KEY);
+  vercelTeam = undefined;
+  $("#domains-token-form").hidden = false;
+  $("#domains-token-saved").hidden = true;
+});
+$("#domains-dialog").addEventListener("click", (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast("Copied"), () => {});
+    return;
+  }
+  const move = e.target.closest("[data-move-domains]");
+  if (move) return addDomains(move.dataset.moveDomains.split(" "));
+  const rm = e.target.closest("[data-remove-domain]");
+  if (rm) return removeDomain(rm.dataset.removeDomain);
+});
+
 // ------------------------------------------------------------------ repo links
 
 // Folders a link can't copy into: the repo's own setup.
@@ -2527,6 +2752,7 @@ document.addEventListener("click", (e) => {
   if (action === "sync") syncNow([selected], btn);
   if (action === "pause") togglePause(selected, btn);
   if (action === "settings") openSettings(selected);
+  if (action === "domains") openDomains(selected);
   if (action === "copy") copyUrl(selected);
 });
 document.addEventListener("visibilitychange", () => {
