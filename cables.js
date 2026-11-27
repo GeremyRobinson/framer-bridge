@@ -45,10 +45,11 @@ function intersect(p1, p2, p3, p4) {
  * map: the element the cables are drawn over (coordinates are relative to it).
  * svg: an <svg> filling it. store: { get(key), set(key, value) }.
  * Options, for a map that can be panned and zoomed: events, the element that takes the
- * pointer (default: map), and scale(), how far map is zoomed (default: 1).
+ * pointer (default: map), scale(), how far map is zoomed (default: 1), and ignore, a
+ * selector for things over the map that a drag must not start on (default: none).
  * Returns { update(links), labelSpots(id), setStoreKey(key), onDraw }.
  */
-export function createCables(map, svg, store, { events = map, scale = () => 1 } = {}) {
+export function createCables(map, svg, store, { events = map, scale = () => 1, ignore = "" } = {}) {
   const gCables = el("g"), gTies = el("g"), gRunners = el("g"), gCut = el("g");
   svg.prepend(gCables, gTies, gRunners, gCut);
   const hint = document.createElement("div");
@@ -324,7 +325,7 @@ export function createCables(map, svg, store, { events = map, scale = () => 1 } 
     const r = map.getBoundingClientRect(), k = scale();
     return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
   };
-  const busyTarget = (e) => e.target.closest(".mnode, .mlabel, button, a, input, select, label, form");
+  const busyTarget = (e) => e.target.closest(".mnode, .mlabel, button, a, input, select, label, form" + (ignore ? ", " + ignore : ""));
 
   events.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !visible() || busyTarget(e)) return;

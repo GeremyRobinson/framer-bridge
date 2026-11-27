@@ -86,7 +86,10 @@
             <button type="button" id="signout">Sign out</button>
           </div>
         </details>
+        <button type="button" class="pill pill-btn float-only add-btn" id="add-btn" aria-expanded="false" aria-controls="add-pop">+ Add source</button>
       </div>
+      <!-- In the floating layout the Add a source form opens from its button instead of sitting on the map. -->
+      <div class="add-pop" id="add-pop" hidden></div>
 
       <div class="app">
         <aside class="card list" id="rail">
@@ -140,11 +143,31 @@
         </main>
 
         <aside class="panel sheet side" id="side">
+          <button type="button" class="link float-only side-toggle" id="side-toggle" aria-expanded="true">Hide</button>
           <h2 class="label">Information</h2>
           <dl id="info" class="info"></dl>
           <h2 class="label">Activity</h2>
           <ol id="activity" class="activity"></ol>
         </aside>
+      </div>
+
+      <!-- Floating layout: the canvas's key and zoom. -->
+      <div class="float-only key-box" id="key-box">
+        <button type="button" class="link" id="key-toggle" aria-expanded="false" aria-controls="key-body">Key</button>
+        <div class="key-body" id="key-body" hidden>
+          <span class="key"><i class="k-design"></i>Framer site</span>
+          <span class="key"><i class="k-content"></i>Linked repository</span>
+          <span class="key"><i class="k-idle"></i>Nothing to do</span>
+          <span class="key"><i class="k-err"></i>Failing</span>
+          <span class="muted">Drag across cables to tie them · slide a tie · double-click to cut</span>
+          <span class="muted">Scroll or space-drag to move · pinch or ⌘-scroll to zoom · F to fit</span>
+        </div>
+      </div>
+      <div class="float-only zoom" id="zoom" role="group" aria-label="Zoom">
+        <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+        <button type="button" data-zoom="reset" id="zoom-level" aria-label="Zoom to 100%">100%</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" data-zoom="fit">Fit</button>
       </div>
     </div>
   </div>

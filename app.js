@@ -780,6 +780,7 @@ function render() {
   $("#rail").hidden = isMap;
   $("#side").hidden = false;
   updateClock();
+  requestAnimationFrame(settleView);
   if (isMap) return renderMap();
 
   $("#p-owner").textContent = p.full.split("/")[0];
@@ -1467,6 +1468,8 @@ const wireId = (raw) => raw.replace(/[^\w-]/g, "_");
 
 function renderMap() {
   const rows = mapRows();
+  // Floating, the Add a source form opens from its button instead (see "floating layout").
+  if (floating()) rows[0] = { ...rows[0], s: null };
   let floats = "";
   const html = `<div class="map-col-title">Sources</div><div></div><div class="map-col-title">Destinations</div>` + rows.map(({ s, g, p, l }) => {
     let mid = "";
@@ -1497,6 +1500,13 @@ function renderMap() {
     requestAnimationFrame(drawMapWires);
     setTimeout(() => $("#map").classList.add("entered"), 900);
     for (const u of looseSites) if (!siteReach.has(u)) checkSite(u);
+  }
+  const pop = $("#add-pop"), addHtml = floating() ? addNode() : "";
+  if (pop.dataset.html !== addHtml) {
+    const typed = $("#add-pop input[name=site]")?.value;
+    pop.innerHTML = addHtml;
+    pop.dataset.html = addHtml;
+    if (typed) $("#add-pop input[name=site]").value = typed;
   }
   const options = allRepos.map((r) => `<option value="${esc(r.full_name)}">`).join("");
   const list = $("#repo-options");
@@ -1539,7 +1549,7 @@ function drawMapWires() {
   }
   svg.setAttribute("viewBox", `0 0 ${map.offsetWidth} ${map.offsetHeight}`);
   if (!cables) {
-    cables = createCables(map, svg, store);
+    cables = createCables(map, svg, store, { events: views.map.view, scale: () => (floating() ? views.map.k : 1), ignore: ".canvas-head" });
     // Labels ride on their cables as they move: a floating label is placed on its cable,
     // and a label in its row is shifted there from its place in the row. Each takes the
     // first spot along its cable that no label placed before it covers, keeping the spot
@@ -1647,6 +1657,7 @@ function addSite(url) {
     looseSites.push(url);
     saveSites();
   }
+  closeAdd();
   mapHtml = null;
   renderMap();
   checkSite(url);
@@ -1676,6 +1687,7 @@ async function addRepoSource(v) {
   renderMap();
   const input = $("#add-site input[name=site]");
   if (input) input.value = "";
+  closeAdd();
   toast("Now drag its dot to a repository");
 }
 
@@ -1720,14 +1732,16 @@ document.addEventListener("pointerdown", (e) => {
   const map = $("#map");
   const box = map.getBoundingClientRect();
   const r = port.getBoundingClientRect();
-  const from = [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
+  // Screen to map coordinates, which differ when the floating map is zoomed.
+  const k = floating() ? views.map.k : 1;
+  const from = [(r.left + r.width / 2 - box.left) / k, (r.top + r.height / 2 - box.top) / k];
   const start = [e.clientX, e.clientY];
   arming = { key };
   map.classList.add("arming");
   port.closest(".mnode").classList.add("armed");
   for (const n of $$(".mnode.gh", map)) n.classList.toggle("target", canTarget(key, n.dataset.repo));
   const move = (ev) => {
-    const to = [ev.clientX - box.left, ev.clientY - box.top];
+    const to = [(ev.clientX - box.left) / k, (ev.clientY - box.top) / k];
     $("#drag-wire")?.setAttribute("d", hCurve(from, to));
   };
   const up = (ev) => {
@@ -1803,6 +1817,160 @@ document.addEventListener("submit", (e) => {
   } catch (err) {
     toast(err.message);
   }
+});
+
+// ------------------------------------------------------------------ floating layout
+// On a desktop each screen is a canvas that fills the window: the map, or a project's
+// flow, on a dot grid you can move and zoom, with everything else floating over it
+// (style.css, "floating layout"). Scroll or swipe to move; pinch, or ctrl/⌘ and scroll,
+// to zoom; drag with space held, or with the middle button, to move too. A plain drag
+// on an empty part of the map still ties cables. Zoomed out, the map's cards show only
+// their headings.
+
+const FLOAT_MEDIA = matchMedia("(min-width: 1001px)");
+const floating = () => document.body.classList.contains("floating");
+const views = {
+  map: { view: $("#stage-map"), world: $("#map"), x: 0, y: 0, k: 1, touched: false, compact: true },
+  project: { view: $("#stage-project"), world: $("#canvas-wrap"), x: 0, y: 0, k: 1, touched: false, for: null },
+};
+const currentView = () => (projects.has(selected) ? views.project : views.map);
+
+/** Floating on a wide enough window, once signed in. */
+function setFloating() {
+  const on = FLOAT_MEDIA.matches && !$("#view-app").hidden;
+  if (on === floating()) return;
+  document.body.classList.toggle("floating", on);
+  closeAdd();
+  // The Add a source form moves between the map and its button.
+  mapHtml = null;
+  for (const v of Object.values(views)) { v.touched = false; applyView(v); }
+  render();
+}
+FLOAT_MEDIA.addEventListener("change", setFloating);
+
+function applyView(v) {
+  const compact = floating() && v.compact && v.k < 0.75;
+  if (!floating()) {
+    v.world.style.transform = v.view.style.backgroundSize = v.view.style.backgroundPosition = "";
+  } else {
+    v.world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+    v.view.style.backgroundSize = `${20 * v.k}px ${20 * v.k}px`;
+    v.view.style.backgroundPosition = `${v.x}px ${v.y}px`;
+    if (v === currentView()) $("#zoom-level").textContent = `${Math.round(v.k * 100)}%`;
+  }
+  if (compact !== v.world.classList.contains("compact")) {
+    v.world.classList.toggle("compact", compact);
+    requestAnimationFrame(drawMapWires);
+  }
+}
+function zoomAt(v, cx, cy, f) {
+  const k = Math.min(2, Math.max(0.35, v.k * f));
+  const r = v.view.getBoundingClientRect(), px = cx - r.left, py = cy - r.top;
+  v.x = px - (px - v.x) * (k / v.k);
+  v.y = py - (py - v.y) * (k / v.k);
+  v.k = k;
+  v.touched = true;
+  applyView(v);
+}
+const zoomCentre = (f) => zoomAt(currentView(), innerWidth / 2, innerHeight / 2, f);
+/** Show everything, in the room the floating pieces leave, no smaller than the size
+    where cards fold to their headings. */
+function fitView(v) {
+  // Below 1700px the canvas heading takes a second row (style.css).
+  const narrow = innerWidth < 1700;
+  const left = v === views.project ? 212 : 24;
+  const right = $("#side").classList.contains("collapsed") ? 24 : 302;
+  const top = narrow ? 104 : 64, bottom = 64;
+  // Measure the cards unfolded: the fit never goes small enough to fold them.
+  v.world.classList.remove("compact");
+  const w = v.world.offsetWidth, h = v.world.offsetHeight;
+  const W = innerWidth - left - right, H = innerHeight - top - bottom;
+  if (!w || !h) return;
+  v.k = Math.max(0.75, Math.min(1, W / w, H / h));
+  v.x = left + Math.max(0, (W - w * v.k) / 2);
+  v.y = top;
+  applyView(v);
+}
+/** Keep fitting the screen's canvas as it fills in, until it is moved or zoomed. */
+function settleView() {
+  if (!floating()) return;
+  const v = currentView();
+  if (v === views.project && v.for !== selected) { v.for = selected; v.touched = false; }
+  if (!v.touched) fitView(v);
+  else applyView(v);
+}
+
+let spaceHeld = false;
+for (const v of Object.values(views)) {
+  v.view.addEventListener("wheel", (e) => {
+    if (!floating()) return;
+    e.preventDefault();
+    // A pinch arrives as small steps; a mouse wheel's big steps are capped.
+    if (e.ctrlKey || e.metaKey) zoomAt(v, e.clientX, e.clientY, Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.01));
+    else { v.x -= e.deltaX; v.y -= e.deltaY; v.touched = true; applyView(v); }
+  }, { passive: false });
+  v.view.addEventListener("pointerdown", (e) => {
+    if (!floating() || !(spaceHeld || e.button === 1) || e.target.closest(".canvas-head")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const start = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+    v.view.classList.add("panning");
+    v.view.setPointerCapture(e.pointerId);
+    const move = (ev) => { v.x = start.vx + ev.clientX - start.x; v.y = start.vy + ev.clientY - start.y; v.touched = true; applyView(v); };
+    const up = () => {
+      v.view.classList.remove("panning");
+      v.view.removeEventListener("pointermove", move);
+      v.view.removeEventListener("pointerup", up);
+      v.view.removeEventListener("pointercancel", up);
+    };
+    v.view.addEventListener("pointermove", move);
+    v.view.addEventListener("pointerup", up);
+    v.view.addEventListener("pointercancel", up);
+  }, { capture: true });
+}
+addEventListener("keydown", (e) => {
+  if (!floating() || e.ctrlKey || e.metaKey || e.altKey || $("dialog[open]")) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (e.key === "Escape") return closeAdd();
+  // Space means "move the canvas", as in design tools; buttons still work with Enter.
+  if (e.code === "Space") { e.preventDefault(); spaceHeld = true; currentView().view.classList.add("hand"); }
+  else if (e.key === "+" || e.key === "=") zoomCentre(1.25);
+  else if (e.key === "-") zoomCentre(0.8);
+  else if (e.key === "f" || e.key === "F") { currentView().touched = true; fitView(currentView()); }
+});
+addEventListener("keyup", (e) => {
+  if (e.code !== "Space") return;
+  spaceHeld = false;
+  for (const v of Object.values(views)) v.view.classList.remove("hand");
+});
+$("#zoom").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-zoom]");
+  if (!b) return;
+  const v = currentView();
+  if (b.dataset.zoom === "in") zoomCentre(1.25);
+  else if (b.dataset.zoom === "out") zoomCentre(0.8);
+  else if (b.dataset.zoom === "reset") zoomCentre(1 / v.k);
+  else { v.touched = true; fitView(v); }
+});
+$("#key-toggle").addEventListener("click", (e) => {
+  const body = $("#key-body");
+  body.hidden = !body.hidden;
+  e.currentTarget.setAttribute("aria-expanded", String(!body.hidden));
+});
+$("#side-toggle").addEventListener("click", (e) => {
+  const collapsed = $("#side").classList.toggle("collapsed");
+  e.currentTarget.textContent = collapsed ? "Show" : "Hide";
+  e.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+});
+function closeAdd() {
+  $("#add-pop").hidden = true;
+  $("#add-btn").setAttribute("aria-expanded", "false");
+}
+$("#add-btn").addEventListener("click", () => {
+  const pop = $("#add-pop");
+  pop.hidden = !pop.hidden;
+  $("#add-btn").setAttribute("aria-expanded", String(!pop.hidden));
+  if (!pop.hidden) $("#add-site input[name=site]")?.focus();
 });
 
 // ------------------------------------------------------------------ repo links
@@ -2149,6 +2317,7 @@ async function signIn(t, user) {
   $("#account").hidden = false;
   $("#view-signin").hidden = true;
   $("#view-app").hidden = false;
+  setFloating();
   try {
     for (const c of JSON.parse(store.get(CACHE_KEY) || "[]")) projects.set(c.full, c);
     for (const c of JSON.parse(store.get(LINKS_CACHE_KEY) || "[]")) linkRepos.set(c.full, c);

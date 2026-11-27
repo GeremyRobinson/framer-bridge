@@ -72,6 +72,13 @@ slide it along the bundle, and double-click it to cut it. Ties are springy: when
 layout shifts they swing after their cables and settle. They're kept in your browser.
 The cables are drawn by `cables.js`.
 
+On a desktop, the map and each project's flow fill the window as a canvas on a dot
+grid, with the controls floating over it. Scroll or swipe to move around, pinch or
+⌘/ctrl-scroll to zoom, hold space and drag to move, and press F (or Fit) to see
+everything. Zoomed out, the map's cards fold to their headings. "+ Add source" opens
+the form for a new source, and the information panel can be hidden. Narrower windows
+and phones keep the stacked layout.
+
 Each project card shows four status lights:
 
 | Light | Meaning |

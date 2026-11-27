@@ -372,6 +372,74 @@ fieldset.seg input:checked + span { color: var(--text); box-shadow: inset 0 0 0 
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 12px); opacity: 0; background: var(--card); box-shadow: inset 0 0 0 var(--line) var(--rule); padding: 7px 16px; border-radius: 999px; transition: .25s; pointer-events: none; z-index: 20; white-space: nowrap; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------------------------------------------------------------- floating layout
+   On a desktop the screen is a canvas: the connection map or a project's flow on a dot
+   grid that fills the window, moves and zooms (app.js, "floating layout"). Everything
+   else floats over it in small pieces: the bar, the pickers, the canvas heading, the
+   actions, the information sheet, the key and the zoom. Narrower screens keep the
+   panels above. */
+.float-only { display: none !important; }
+.add-pop { display: none; }
+@media (min-width: 1001px) {
+  body.floating { overflow: hidden; }
+  body.floating .shell { max-width: none; padding: 0; }
+  body.floating .wordmark, body.floating .bar-end, body.floating .pickers .pill, body.floating .canvas-head,
+  body.floating #rail, body.floating #side, body.floating .key-box, body.floating .zoom, body.floating .add-pop {
+    background: var(--card); border-radius: 12px;
+    box-shadow: inset 0 0 0 var(--line) var(--rule), 0 8px 24px -14px rgba(0, 0, 0, .3);
+  }
+  body.floating .bar { position: fixed; z-index: 10; top: 12px; left: 16px; right: 16px; background: none; padding: 0; min-height: 0; pointer-events: none; }
+  body.floating .wordmark { pointer-events: auto; width: 112px; text-align: center; padding: 6px 0; }
+  body.floating .bar-end { pointer-events: auto; padding: 3px 4px 3px 14px; }
+  body.floating .theme { background: none; }
+  body.floating .pickers { position: fixed; z-index: 10; top: 12px; left: 136px; margin: 0; display: flex; gap: 8px; align-items: center; }
+  body.floating .pickers .pill { width: auto; min-height: 33px; padding: 5px 14px; }
+  body.floating .pickers .select select { width: auto; max-width: 280px; padding-right: 6px; }
+  body.floating .float-only.add-btn { display: inline-flex !important; white-space: nowrap; }
+  body.floating .add-pop:not([hidden]) { display: block; position: fixed; z-index: 12; top: 54px; left: 136px; width: 300px; }
+  body.floating .add-pop .mnode { box-shadow: none; }
+  /* The canvas heading floats at the top, in the middle where there is room. */
+  body.floating .canvas-head { position: fixed; z-index: 10; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 14px; white-space: nowrap; gap: 18px; }
+  body.floating .map-hint { display: none; }
+  /* The canvas fills the window behind everything; what is on it moves and zooms. */
+  body.floating #stage-map, body.floating #stage-project {
+    position: fixed; inset: 0; z-index: 0; padding: 0; border-radius: 0; overflow: hidden; touch-action: none;
+    background-color: var(--page);
+    background-image: radial-gradient(circle, var(--rule) 1px, transparent 1.3px);
+    background-size: 20px 20px;
+  }
+  body.floating #stage-map.hand, body.floating #stage-project.hand { cursor: grab; }
+  body.floating #stage-map.panning, body.floating #stage-project.panning { cursor: grabbing; }
+  body.floating #map { position: absolute; left: 0; top: 0; width: 1000px; transform-origin: 0 0; }
+  body.floating #canvas-wrap { position: absolute; left: 0; top: 0; width: 900px; overflow: visible; transform-origin: 0 0; }
+  body.floating .map .casing, body.floating .map .runner-dot { stroke: var(--page); }
+  /* Zoomed out, a card on the map is its heading: name, kind and status light. */
+  body.floating #map.compact .mnode .box, body.floating #map.compact .mnode .node-tag { display: none; }
+  body.floating #rail { position: fixed; z-index: 10; left: 16px; top: 64px; width: 180px; padding: 6px; }
+  body.floating #side { position: fixed; z-index: 10; right: 16px; top: 64px; width: 270px; max-height: calc(100vh - 140px); overflow: auto; padding: 14px 16px 16px; }
+  body.floating .float-only.side-toggle { display: inline !important; position: absolute; top: 13px; right: 16px; }
+  body.floating #side.collapsed > :not(.side-toggle):not(.label:first-of-type) { display: none; }
+  body.floating #side.collapsed .label { margin: 0; padding: 0; border: 0; }
+  body.floating .float-only.key-box { display: flex !important; flex-direction: column; align-items: flex-start; gap: 4px; position: fixed; z-index: 10; left: 16px; bottom: 14px; padding: 6px 12px; max-width: 360px; }
+  .key-body:not([hidden]) { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
+  .key { display: inline-flex; align-items: center; gap: 8px; }
+  .key i { width: 18px; height: 2px; border-radius: 2px; background: var(--faint); }
+  .key i.k-design { background: var(--k-design); }
+  .key i.k-content { background: var(--k-content); }
+  .key i.k-idle { background: repeating-linear-gradient(90deg, var(--faint) 0 2px, transparent 2px 6px); }
+  .key i.k-err { background: var(--err); }
+  body.floating .float-only.zoom { display: inline-flex !important; position: fixed; z-index: 10; right: 16px; bottom: 14px; padding: 3px; gap: 2px; }
+  .zoom button { border: 0; background: none; border-radius: 8px; padding: 3px 9px; cursor: pointer; font-family: var(--mono); font-variation-settings: "MONO" 100; }
+  .zoom button:hover { background: var(--panel); }
+  #zoom-level { min-width: 52px; }
+}
+/* Not enough room for three pieces across the top: the heading takes a second row. */
+@media (min-width: 1001px) and (max-width: 1699px) {
+  body.floating .canvas-head { top: 56px; left: 16px; transform: none; }
+  body.floating #rail, body.floating #side { top: 108px; }
+  body.floating #side { max-height: calc(100vh - 184px); }
+}
+
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1180px) {
   .app { grid-template-columns: 180px minmax(0, 1fr); }
