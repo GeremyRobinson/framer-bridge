@@ -43,11 +43,12 @@ site to a GitHub repository and keeps a GitHub Pages copy of it in sync.
 GitHub Pages on a private repository needs a paid GitHub plan, so Bridge hosts a
 site connected to a private repository on Vercel instead (`"host": "vercel"` in
 `.site.json`). No token is involved. After the first sync, the project's Live site
-step shows **Link to Vercel**: it opens Vercel's import page for the repository
-with `site/` as the folder to serve, and one click there links it (the first time,
-Vercel asks to install its GitHub app). From then on Vercel's GitHub app deploys
-`site/` every time the sync commits a new export, and the sync's Deploy step waits
-for Vercel to report that deploy. On Vercel the export is committed under the
+step shows **Link to Vercel**: it opens Vercel's import page for the repository,
+where you set Root Directory to `site` (Vercel may suggest `app`, the React
+rebuild) and click Deploy (the first time, Vercel asks to install its GitHub app).
+From then on Vercel's GitHub app deploys `site/` every time the sync commits a new
+export, and the sync's Deploy step waits for the "Vercel" status Vercel puts on that
+commit. On Vercel the export is committed under the
 repository owner's name, since Vercel's free plan only deploys a private
 repository's commits written by its owner.
 

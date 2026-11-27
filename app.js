@@ -217,9 +217,10 @@ async function loadStatus(p) {
   const [runs, pages, deployments, workflow] = await Promise.all([
     gh(`/repos/${full}/actions/workflows/${workflowOf(p)}/runs?per_page=12`).catch(() => ({ workflow_runs: [] })),
     onVercel(p) ? null : gh(`/repos/${full}/pages`).catch((err) => (err.status === 404 ? { missing: true } : null)),
-    // On Vercel, the deployments Vercel's GitHub app reports; they also show the repo is linked.
+    // On Vercel, the "Vercel" statuses Vercel's GitHub app puts on main's commits (newest
+    // first); finding one also shows the repository is linked.
     onVercel(p)
-      ? gh(`/repos/${full}/deployments?per_page=30`).then((ds) => ds.filter((d) => d.creator?.login?.startsWith("vercel")), () => [])
+      ? gh(`/repos/${full}/commits/main/statuses?per_page=50`).then((ss) => ss.filter((x) => x.context?.startsWith("Vercel") && x.creator?.login?.startsWith("vercel")), () => [])
       : gh(`/repos/${full}/deployments?environment=github-pages&per_page=1`).catch(() => []),
     gh(`/repos/${full}/actions/workflows/${workflowOf(p)}`).catch(() => null),
   ]);
@@ -227,19 +228,26 @@ async function loadStatus(p) {
   const jobs = await Promise.all(p.runs.map((r) => jobsFor(full, r)));
   p.jobs = new Map(p.runs.map((r, i) => [r.id, jobs[i]]));
   p.pages = pages;
-  p.lastDeploy = deployments[0]?.created_at || null;
+  p.lastDeploy = onVercel(p)
+    ? deployments.find((x) => x.state === "success")?.updated_at || null
+    : deployments[0]?.created_at || null;
   if (onVercel(p)) p.vercelLinked = deployments.length > 0;
   p.paused = !!workflow?.state && workflow.state !== "active";
   // The export report lives on the live site, so fetching it doubles as an
   // uptime check (GitHub Pages allows cross-origin reads; on Vercel the workflow allows them).
   if (p.lastDeploy) {
-    try {
-      const res = await fetch(liveUrl(p) + "export-report.json", { cache: "no-store" });
-      p.liveUp = res.ok;
-      if (res.ok) p.report = await res.json();
-    } catch {
-      p.liveUp = false;
+    p.liveUp = false;
+    p.vercelUrl = null;
+    // On Vercel, try the address saved for it, then its likely vercel.app one.
+    for (const url of onVercel(p) ? vercelCandidates(p) : [liveUrl(p)]) {
+      try {
+        const res = await fetch(url + "export-report.json", { cache: "no-store" });
+        if (res.ok) { p.report = await res.json(); p.liveUp = true; if (onVercel(p)) p.vercelUrl = url; break; }
+      } catch {}
     }
+    // An address that answers without the export report is serving another folder.
+    p.vercelOtherFolder = onVercel(p) && !p.liveUp
+      && (await fetch(liveUrl(p), { mode: "no-cors", cache: "no-store" }).then(() => true, () => false));
     p.liveCheckedAt = new Date().toISOString();
   }
   p.loaded = true;
@@ -503,7 +511,8 @@ function renderNodes(p, m) {
   // A Vercel site needs its repository linked to Vercel once; until Bridge sees Vercel
   // deploy it, the step says how. If Vercel named it differently, Settings takes the address.
   const vercelNote = !onVercel(p) ? ""
-    : !p.vercelLinked ? `<div class="box"><a class="pill pill-btn" href="${esc(vercelImportUrl(p.full))}" target="_blank" rel="noopener">Link to Vercel<i class="tri right"></i></a><p class="muted">One click on Vercel; from then on Vercel deploys every sync.</p></div>`
+    : !p.vercelLinked ? `<div class="box"><a class="pill pill-btn" href="${esc(vercelImportUrl(p.full))}" target="_blank" rel="noopener">Link to Vercel<i class="tri right"></i></a><p class="muted">On Vercel's page, set Root Directory to <span class="mono">site</span> (Vercel may suggest <span class="mono">app</span>) and click Deploy. From then on Vercel deploys every sync.</p></div>`
+    : p.lastDeploy && p.vercelOtherFolder ? `<div class="box"><p class="muted">Vercel is serving another folder at this address. In the project's settings on Vercel, set Root Directory to <span class="mono">site</span> and Framework Preset to Other, then redeploy.</p></div>`
     : p.lastDeploy && !p.liveUp ? `<div class="box"><p class="muted">Can't find the site's address on Vercel. Add it in Settings.</p></div>` : "";
   live.innerHTML = `${head("live", "Live site", m.live, { ok: "Online", busy: "Updating", err: p.pages?.missing ? "Pages off" : "Error", idle: onVercel(p) && !p.vercelLinked ? "Not linked" : "Not yet" }[m.live])}
     ${vercelNote}
@@ -1160,7 +1169,7 @@ async function connect(e) {
     refreshProject(full);
     const done = progressStep(domain
       ? `Almost there: add a DNS record pointing ${domain} at ${me.login.toLowerCase()}.github.io`
-      : vercel ? "Connected. Once the first sync finishes, click Link to Vercel on the Live site step: one click on Vercel, and every sync deploys there."
+      : vercel ? "Connected. Once the first sync finishes, click Link to Vercel on the Live site step and, on Vercel's page, set Root Directory to site. From then on every sync deploys there."
       : "Connected. Close this to watch the first sync.");
     done.done();
   } catch (ex) {
