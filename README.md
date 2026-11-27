@@ -38,6 +38,18 @@ site to a GitHub repository and keeps a GitHub Pages copy of it in sync.
    workflow checks whether the Framer site changed, and if it did, exports it
    and deploys it to Pages. **Sync now** does it immediately.
 
+## Private repositories: Vercel
+
+GitHub Pages on a private repository needs a paid GitHub plan, so Bridge hosts a
+site connected to a private repository on Vercel instead. The connect dialog asks
+for a [Vercel token](https://vercel.com/account/tokens) once; Bridge keeps it in the
+browser and stores it in the repository as the `VERCEL_TOKEN` secret, and writes
+`"host": "vercel"` to `.site.json`. The sync workflow then exports the site as usual
+and deploys it to a Vercel project named after the repository (created on the first
+deploy, in the token's default team), and records the site's address in
+`.site.json` as `liveUrl`. A custom domain is added in the project's settings on
+Vercel. Any connection can move between GitHub Pages and Vercel in its Settings.
+
 ## Linking repositories
 
 A GitHub repository can be a source too: a CMS content repo, a ledger's data,

@@ -191,15 +191,27 @@
         <div id="repo-new">
           <label for="repo-name">Repository name</label>
           <input id="repo-name" class="pill mono" pattern="[A-Za-z0-9._\-]+" placeholder="my-site">
-          <label class="check"><input type="checkbox" id="repo-private"> Private <span class="muted">(Pages then needs a paid GitHub plan)</span></label>
+          <label class="check"><input type="checkbox" id="repo-private"> Private <span class="muted">(hosted on Vercel)</span></label>
         </div>
         <div id="repo-existing" hidden>
           <label for="repo-select">Repository</label>
           <span class="pill select"><select id="repo-select" class="mono"></select><i class="tri down"></i></span>
         </div>
-        <label for="domain">Custom domain <span class="muted">(optional)</span></label>
-        <input id="domain" class="pill mono" placeholder="www.example.com">
-        <p class="muted">Empty means <span id="default-address" class="mono">username.github.io/repo</span>.</p>
+        <div id="pages-fields">
+          <label for="domain">Custom domain <span class="muted">(optional)</span></label>
+          <input id="domain" class="pill mono" placeholder="www.example.com">
+          <p class="muted">Empty means <span id="default-address" class="mono">username.github.io/repo</span>.</p>
+        </div>
+        <!-- Private repositories are hosted on Vercel: GitHub Pages on a private repo needs a paid GitHub plan. -->
+        <div id="vercel-fields" hidden>
+          <p class="host-note"><span class="node-state"><i class="dot ok"></i>Hosted on Vercel</span> <span class="muted">Private repositories are served by Vercel, since GitHub Pages on a private repository needs a paid GitHub plan.</span></p>
+          <div class="vercel-token-field">
+            <label for="vercel-token">Vercel token</label>
+            <input id="vercel-token" class="pill mono" type="password" autocomplete="off" placeholder="Paste once; Bridge remembers it">
+            <p class="muted"><a href="https://vercel.com/account/tokens" target="_blank" rel="noopener">Create a token</a> on Vercel. It stays in this browser and is stored as an encrypted secret in the repository.</p>
+          </div>
+          <p class="muted vercel-token-saved" hidden>Using your saved Vercel token.</p>
+        </div>
         <p id="connect-error" class="error" hidden></p>
         <div class="dialog-foot">
           <button type="button" class="link" data-close>Cancel</button>
@@ -222,8 +234,21 @@
       </div>
       <label for="set-framer-url">Published Framer site</label>
       <input id="set-framer-url" class="pill mono" type="url" required>
-      <label for="set-domain">Custom domain <span class="muted">(optional)</span></label>
-      <input id="set-domain" class="pill mono" placeholder="www.example.com">
+      <fieldset class="seg">
+        <legend>Hosting</legend>
+        <label><input type="radio" name="set-host" value="pages"><span>GitHub Pages</span></label>
+        <label><input type="radio" name="set-host" value="vercel"><span>Vercel</span></label>
+      </fieldset>
+      <div id="set-pages-fields">
+        <label for="set-domain">Custom domain <span class="muted">(optional)</span></label>
+        <input id="set-domain" class="pill mono" placeholder="www.example.com">
+      </div>
+      <div id="set-vercel-fields" hidden>
+        <p class="muted">Add a custom domain in the project's settings on Vercel; Bridge picks it up on the next sync.</p>
+        <label for="set-vercel-token">Vercel token</label>
+        <input id="set-vercel-token" class="pill mono" type="password" autocomplete="off" placeholder="Paste to add or replace">
+        <p class="muted"><a href="https://vercel.com/account/tokens" target="_blank" rel="noopener">Create a token</a> on Vercel. It stays in this browser and is stored as an encrypted secret in the repository.</p>
+      </div>
       <h2 class="label set-section">Project data <span class="node-state"><i class="dot" id="set-project-dot"></i><span id="set-project-state" class="mono">checking…</span></span></h2>
       <p class="muted">Adds the whole Framer project to the repo on every sync: pages and layers, CMS, code files, styles and images. In Framer, open the project, then Settings → API Keys.</p>
       <label for="set-project">Framer project link</label>
