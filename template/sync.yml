@@ -212,7 +212,7 @@ jobs:
             esac
             # Vercel reports within seconds of a push; silence means it isn't linked.
             if [ -z "$state" ] && [ "$i" -ge 12 ]; then
-              echo "::notice::This repository isn't linked to Vercel yet. Link it from Bridge (Live site, Link to Vercel); Vercel then deploys every sync."
+              echo "::notice::This repository isn't linked to Vercel yet. Link it from Bridge (the Vercel block, Link to Vercel); Vercel then deploys every sync."
               exit 0
             fi
             sleep 10
