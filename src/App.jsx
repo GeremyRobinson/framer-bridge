@@ -1,0 +1,97 @@
+// Bridge: the canvas of blocks, and the bar at the top that does everything else.
+
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { S, subscribe, start, changed } from "./lib/bridge.js";
+import { checkDomain } from "./lib/domains.js";
+import { graph, domainChecks } from "./lib/graph.js";
+
+const checking = new Set();
+import { Island } from "./ui/Island.jsx";
+import { Canvas, Stack } from "./ui/Canvas.jsx";
+import { Ring } from "./ui/masters.jsx";
+import { Pill, SignIn, Welcome, Home, BlockView, Choose, Setup, LinkSetup, Activity, Account, allowedFor, applyTheme } from "./ui/views.jsx";
+
+applyTheme();
+
+function useMedia(q) {
+  const [on, setOn] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q); const f = () => setOn(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, [q]);
+  return on;
+}
+
+export function App() {
+  const version = useSyncExternalStore(subscribe, () => S.version);
+  const phone = useMedia("(max-width: 760px)");
+  const [ui, setUi] = useState({ view: "pill", sel: null, pending: null });
+  const g = useMemo(() => graph(), [version]);
+
+  useEffect(() => { start(); }, []);
+  // Domains are checked in the background, so their blocks say whether they point here.
+  useEffect(() => {
+    for (const b of g.blocks.values()) {
+      if (b.type !== "domain") continue;
+      const key = `${b.project} ${b.domain}`;
+      if (domainChecks.has(key) || checking.has(key)) continue;
+      const p = S.projects.get(b.project);
+      if (!p?.loaded) continue;
+      checking.add(key);
+      checkDomain(p, b.domain).then((r) => { domainChecks.set(key, r); changed(); }, () => {}).finally(() => checking.delete(key));
+    }
+  }, [g]);
+  // Just back from GitHub: offer Vercel once.
+  useEffect(() => { if (S.phase === "in" && S.fresh) { S.fresh = false; setUi((u) => ({ ...u, view: "welcome" })); } }, [version]);
+
+  const nav = useMemo(() => {
+    const set = (patch) => setUi((u) => ({ ...u, ...patch }));
+    const newAt = (x, y, from) => set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random() } });
+    return {
+      open: () => setUi((u) => ({ ...u, view: u.sel && g.blocks.has(u.sel) ? "block" : "home" })),
+      close: () => set({ view: "pill", sel: null, pending: null }),
+      home: () => set({ view: "home", sel: null, pending: null }),
+      to: (view, extra = {}) => set({ view, ...extra }),
+      block: (id) => set({ view: "block", sel: id, pending: null }),
+      add: () => newAt(null, null, null),
+      newAt,
+      newFrom: (b) => newAt(null, null, b),
+      pickKind: (kind) => setUi((u) => ({ ...u, view: "choose", pending: u.pending && { ...u.pending, kind, n: Math.random() } })),
+      cancelNew: () => set({ view: "home", pending: null }),
+      back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "home" })),
+      connect: (a, b) => {
+        if (a.type === "framer") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
+        else if (a.type === "repo") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
+      },
+    };
+  }, [g]);
+
+  // ⌘K opens the bar; Escape folds it.
+  useEffect(() => {
+    const key = (e) => {
+      if (S.phase !== "in") return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); nav.home(); }
+      if (e.key === "Escape" && !["welcome"].includes(ui.view)) nav.close();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [nav, ui.view]);
+
+  let view = ui.view, content, width = 540;
+  if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="lead"><Ring spin sm /></span><span className="say"><span>Opening Bridge</span></span></div>; width = "fit"; }
+  else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = 400; }
+  else {
+    const props = { g, ui, nav, phone };
+    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
+    const V = views[view] || Pill;
+    content = <V {...props} />;
+    width = view === "pill" ? "fit" : view === "welcome" ? 400 : 540;
+  }
+  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}`;
+  useEffect(() => { document.body.dataset.view = view; }, [view]);
+  const out = view === "signin" || view === "welcome" || view === "starting";
+  return (
+    <>
+      {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
+      {S.phase !== "in" && <div className="screen out" />}
+      <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
+    </>
+  );
+}

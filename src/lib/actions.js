@@ -1,0 +1,264 @@
+// What Bridge does to a repository: connect a site, sync it, pause it, change its
+// settings, and copy folders between repositories. Each long action reports its
+// progress through step(text), which returns { done(note), fail(note) }.
+
+import {
+  gh, commitFiles, enablePages, readConfig, readLinks, linksFile, configFile, putSecret, templates, friendly, getToken,
+  WORKFLOW_FILE, WORKFLOW_PATH, CONFIG_PATH, EXPORTER_PATH, PROJECT_TOOL_PATH, REACT_TOOL_PATH, LEGACY, SECRET,
+  LINKS_PATH, PULL_WORKFLOW, NOTIFY_WORKFLOW, LINKS_TOOL_PATH, SYNC_SECRET,
+} from "./github.js";
+import { workflowOf, onVercel } from "./status.js";
+import { host, cleanDir } from "./format.js";
+
+const silent = () => ({ done() {}, fail() {} });
+
+/** The files Bridge installs, replacing a legacy setup's files in the same commit. */
+export function installFiles(t, config, legacy) {
+  const files = {
+    [WORKFLOW_PATH]: t["sync.yml"],
+    [EXPORTER_PATH]: t["export.mjs"],
+    [PROJECT_TOOL_PATH]: t["project.mjs"],
+    [REACT_TOOL_PATH]: t["react.mjs"],
+    [CONFIG_PATH]: configFile({ ...config, legacy: false }),
+  };
+  if (legacy) Object.assign(files, { [`.github/workflows/${LEGACY.workflow}`]: null, [LEGACY.exporter]: null, [LEGACY.config]: null });
+  return files;
+}
+const siteTemplates = () => templates(["export.mjs", "sync.yml", "project.mjs", "react.mjs"]);
+
+function templateReadme(full, config) {
+  const name = full.split("/")[1];
+  return `# ${name}
+
+The website [${host(config.framerUrl)}](${config.framerUrl}): every page, image,
+font and script, served on ${config.host === "vercel" ? "Vercel" : "GitHub Pages"}.
+
+\`site/\` holds the full site, one commit per publish. Every 15 minutes
+\`.github/workflows/${WORKFLOW_FILE}\` checks whether the site was republished
+and, if so, exports it with \`tools/export.mjs\`, commits it to \`site/\` and
+deploys it. To update right away, open the **Actions** tab, pick **Sync site**
+and click **Run workflow**.
+
+\`site/\` is overwritten on every sync, so make design changes at the source.
+Forms, site search and analytics that depend on the original host won't work in
+this copy.
+`;
+}
+
+/**
+ * Connect a published site to a repository: create or check the repo, turn on its
+ * hosting and commit the sync workflow, which starts the first sync.
+ * { framerUrl, full, isNew, private, domain, vercel } → { full, config }
+ */
+export async function connectSite({ framerUrl, full, isNew, private: priv, domain, vercel }, step = silent) {
+  let s;
+  try {
+    s = step("Loading the exporter");
+    const t = await siteTemplates();
+    s.done();
+    if (isNew) {
+      s = step(`Creating ${full}`);
+      await gh("/user/repos", { method: "POST", body: { name: full.split("/")[1], private: !!priv, auto_init: true, description: host(framerUrl) } });
+      s.done();
+    } else {
+      s = step(`Checking ${full}`);
+      const repo = await gh(`/repos/${full}`);
+      if (!repo.permissions?.push) throw new Error("You don't have write access to that repository.");
+      s.done();
+    }
+    if (!vercel) {
+      s = step("Turning on GitHub Pages");
+      await enablePages(full, domain);
+      s.done(domain ? `Custom domain ${domain} set` : "");
+    }
+    s = step("Installing the sync workflow");
+    const config = { framerUrl, domain: (!vercel && domain) || undefined, host: vercel ? "vercel" : undefined, connectedAt: new Date().toISOString(), version: 2 };
+    // Reconnecting a repo set up with the old names replaces those files.
+    const files = installFiles(t, config, !isNew && (await readConfig(full).catch(() => null))?.legacy);
+    const hasReadme = await gh(`/repos/${full}/contents/README.md`).then((f) => f.size > 60, () => false);
+    if (!hasReadme) files["README.md"] = templateReadme(full, config);
+    await commitFiles(full, files, `Set up automatic updates from ${host(framerUrl)}`);
+    s.done("The first sync has started");
+    return { full, config };
+  } catch (err) {
+    s?.fail(friendly(err));
+    throw err;
+  }
+}
+
+/** Start the sync workflow. force: false only re-exports if the site changed (a "check"). */
+export async function dispatch(p, force = true) {
+  const url = `/repos/${p.full}/actions/workflows/${workflowOf(p)}/dispatches`;
+  if (force) return gh(url, { method: "POST", body: { ref: "main" } });
+  try {
+    await gh(url, { method: "POST", body: { ref: "main", inputs: { force: "false" } } });
+  } catch (err) {
+    // Repos installed before the input existed reject it; those get a full sync.
+    if (err.status !== 422) throw err;
+    await gh(url, { method: "POST", body: { ref: "main" } });
+  }
+}
+
+export async function setPaused(p, paused) {
+  await gh(`/repos/${p.full}/actions/workflows/${workflowOf(p)}/${paused ? "disable" : "enable"}`, { method: "PUT" });
+}
+
+/**
+ * Change a connection's settings. changes: { framerUrl?, host?: "pages"|"vercel",
+ * vercelUrl?, project?, apiKey?, secrets?: Set of secret names already stored }.
+ * Returns the new config and a sentence saying what happens next.
+ */
+export async function saveSettings(p, changes) {
+  const host = changes.host || (onVercel(p) ? "vercel" : "pages");
+  const moved = host !== (onVercel(p) ? "vercel" : "pages");
+  const { project = "", apiKey = "", secrets = new Set() } = changes;
+  if (project && !/^https:\/\/[^/]+\/projects\/[^/?#]+/.test(project)) throw new Error("The project link should look like https://framer.com/projects/…");
+  if ((project || apiKey) && !(project || secrets.has(SECRET.project))) throw new Error("Add the project link too.");
+  if ((project || apiKey) && !(apiKey || secrets.has(SECRET.key))) throw new Error("Add the API key too.");
+  let vercelUrl = (changes.vercelUrl ?? p.config.liveUrl ?? "").trim();
+  if (vercelUrl && !/^https?:\/\//.test(vercelUrl)) vercelUrl = "https://" + vercelUrl;
+  if (vercelUrl) vercelUrl = new URL(vercelUrl).origin + "/";
+  const config = { ...p.config, framerUrl: changes.framerUrl || p.config.framerUrl, host: host === "vercel" ? "vercel" : undefined };
+  // GitHub Pages keeps one custom domain in the config; Vercel keeps a list.
+  if (host === "vercel") delete config.domain;
+  if (host === "vercel" && vercelUrl) config.liveUrl = vercelUrl; else delete config.liveUrl;
+  if (host === "pages" && moved) await enablePages(p.full, config.domain);
+  // Secrets first, so the sync this commit starts already has them.
+  if (project) await putSecret(p.full, SECRET.project, project);
+  if (apiKey) await putSecret(p.full, SECRET.key, apiKey);
+  if (project || apiKey || config.legacy || moved) {
+    // A new host needs the latest workflow, which knows how to deploy there.
+    await commitFiles(p.full, installFiles(await siteTemplates(), config, config.legacy), "Update site settings");
+    config.legacy = false;
+  } else {
+    await commitFiles(p.full, { [CONFIG_PATH]: configFile(config) }, "Update site settings");
+  }
+  if (project || apiKey || moved) await dispatch({ ...p, config }, true).catch(() => {});
+  const next = moved && host === "vercel" ? "Saved. Now link the repository to Vercel."
+    : moved ? "Saved. Deploying to GitHub Pages now."
+    : project || apiKey ? "Saved. Syncing the site and design project now." : "Saved. Exporting again now.";
+  return { config, next };
+}
+
+// ------------------------------------------------------------------ repo links
+
+// Folders a link can't copy into: the repo's own setup.
+const KEPT_DIRS = [".git", ".github", "tools", LINKS_PATH, ".site.json"];
+// Rewritten on every site sync, so a link into them would be overwritten.
+const SITE_DIRS = ["site", "app", "project"];
+
+/** Check a link before anything is written. Throws with a plain sentence. */
+export function checkLink({ src, dest, from, into, destIsSite, existing }) {
+  from = cleanDir(from);
+  into = cleanDir(into);
+  if (!into) throw new Error("Choose a folder to copy into.");
+  if (KEPT_DIRS.includes(into.split("/")[0])) throw new Error(`${into.split("/")[0]} is kept for the repository's own setup. Pick another folder.`);
+  if (dest === src) throw new Error("A repository can't copy from itself.");
+  if (destIsSite && SITE_DIRS.includes(into.split("/")[0])) throw new Error(`${into.split("/")[0]}/ is rewritten on every site sync. Pick another folder.`);
+  const taken = existing?.pull.find((l) => l.into === into);
+  if (taken) throw new Error(`${taken.repo} already copies into ${into}/. Pick another folder.`);
+  return { from, into };
+}
+
+/**
+ * Copy a folder of src into dest on every push. { src, dest, isNew, private, branch, from, into }
+ * Returns { dest, destRepo, links, srcLinks }.
+ */
+export async function createLink({ src, dest, isNew, private: priv, branch, from, into }, step = silent) {
+  let s;
+  try {
+    s = step("Loading the sync tools");
+    const t = await templates(["pull.yml", "notify.yml", "links.mjs"]);
+    s.done();
+    let destRepo;
+    if (isNew) {
+      s = step(`Creating ${dest}`);
+      destRepo = await gh("/user/repos", { method: "POST", body: { name: dest.split("/")[1], private: priv !== false, auto_init: true } });
+      s.done();
+    } else {
+      s = step(`Checking ${dest}`);
+      destRepo = await gh(`/repos/${dest}`);
+      if (!destRepo.permissions?.push) throw new Error("You don't have write access to that repository.");
+      s.done();
+    }
+    const srcRepo = await gh(`/repos/${src}`);
+    const canPush = !!srcRepo.permissions?.push;
+    // The token lets the destination read a private source and lets the source tell
+    // the destination about a push the moment it happens.
+    s = step("Storing your GitHub access as a secret");
+    try {
+      await putSecret(dest, SYNC_SECRET, getToken());
+      if (canPush) await putSecret(src, SYNC_SECRET, getToken());
+      s.done();
+    } catch (err) {
+      if (srcRepo.private) throw err;
+      s.done("Skipped. It will check for changes every 15 minutes.");
+    }
+    s = step(`Setting up ${dest.split("/")[1]} to copy`);
+    const links = (await readLinks(dest, destRepo.default_branch)) || { pull: [], push: [] };
+    links.pull = links.pull.filter((l) => l.into !== into).concat({ repo: src, branch, path: from, into });
+    await commitFiles(dest, {
+      [`.github/workflows/${PULL_WORKFLOW}`]: t["pull.yml"],
+      [LINKS_TOOL_PATH]: t["links.mjs"],
+      [LINKS_PATH]: linksFile(links),
+    }, `Copy ${from ? from + "/" : "everything"} from ${src} into ${into}/`, destRepo.default_branch);
+    s.done("The first copy has started");
+    let srcLinks = null;
+    if (canPush) {
+      s = step(`Setting up ${src.split("/")[1]} to announce changes`);
+      srcLinks = (await readLinks(src, branch)) || { pull: [], push: [] };
+      if (!srcLinks.push.some((x) => x.repo === dest && x.branch === branch)) srcLinks.push.push({ repo: dest, branch });
+      await commitFiles(src, {
+        [`.github/workflows/${NOTIFY_WORKFLOW}`]: t["notify.yml"],
+        [LINKS_TOOL_PATH]: t["links.mjs"],
+        [LINKS_PATH]: linksFile(srcLinks),
+      }, `Tell ${dest} when this changes`, branch);
+      s.done();
+    } else {
+      step(`${src} isn't yours to change, so ${dest.split("/")[1]} checks it every 15 minutes`).done();
+    }
+    return { dest, destRepo, links, srcLinks: srcLinks && srcRepo.default_branch === branch ? srcLinks : null };
+  } catch (err) {
+    s?.fail(friendly(err));
+    throw err;
+  }
+}
+
+export async function dispatchPull(full) {
+  const repo = await gh(`/repos/${full}`);
+  await gh(`/repos/${full}/actions/workflows/${PULL_WORKFLOW}/dispatches`, { method: "POST", body: { ref: repo.default_branch } });
+}
+
+/** Stop copying a folder. The folder stays where it is. Returns { links, srcLinks }. */
+export async function unlink(l) {
+  const destRepo = await gh(`/repos/${l.dest}`);
+  const links = (await readLinks(l.dest, destRepo.default_branch)) || { pull: [], push: [] };
+  links.pull = links.pull.filter((x) => !(x.repo === l.repo && x.into === l.into));
+  const empty = !links.pull.length && !links.push.length;
+  const files = { [LINKS_PATH]: empty ? null : linksFile(links) };
+  if (!links.pull.length) files[`.github/workflows/${PULL_WORKFLOW}`] = null;
+  if (empty) files[LINKS_TOOL_PATH] = null;
+  await commitFiles(l.dest, files, `Stop copying from ${l.repo}`, destRepo.default_branch);
+  if (empty) await gh(`/repos/${l.dest}/actions/secrets/${SYNC_SECRET}`, { method: "DELETE" }).catch(() => {});
+  // The source no longer needs to announce changes to this repo, unless another of its
+  // folders is still copied here.
+  if (links.pull.some((x) => x.repo === l.repo)) return { links, srcLinks: null };
+  let srcLinks = null;
+  try {
+    const branch = l.branch || (await gh(`/repos/${l.repo}`)).default_branch;
+    const src = await readLinks(l.repo, branch);
+    if (src?.push.some((x) => x.repo === l.dest)) {
+      src.push = src.push.filter((x) => x.repo !== l.dest);
+      const none = !src.pull.length && !src.push.length;
+      const sfiles = { [LINKS_PATH]: none ? null : linksFile(src) };
+      if (!src.push.length) sfiles[`.github/workflows/${NOTIFY_WORKFLOW}`] = null;
+      if (none) sfiles[LINKS_TOOL_PATH] = null;
+      await commitFiles(l.repo, sfiles, `Stop telling ${l.dest} about changes`, branch);
+      if (none) await gh(`/repos/${l.repo}/actions/secrets/${SYNC_SECRET}`, { method: "DELETE" }).catch(() => {});
+      srcLinks = src;
+    }
+  } catch (err) {
+    console.warn(`Left ${l.repo} as it was`, err); // not ours to change, or already tidied
+  }
+  return { links, srcLinks };
+}

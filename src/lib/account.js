@@ -17,7 +17,7 @@ export const enabled = () => Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 async function supabase() {
   if (!client) {
-    const { createClient } = await import("./vendor/supabase.js");
+    const { createClient } = await import("../vendor/supabase.js");
     client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true } });
   }
   return client;

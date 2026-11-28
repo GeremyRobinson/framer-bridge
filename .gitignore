@@ -1,2 +1,4 @@
 fonts/
 _site/
+node_modules/
+dist/
