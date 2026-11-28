@@ -657,6 +657,23 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
       ${M.btn(`${I.github}Sign in with GitHub`, "signin", { wide: true })}
       <p class="t-note" style="padding:4px 10px 6px">Bridge asks GitHub for your repositories and workflows. Your sign-in stays in this browser, and your blocks follow you to every device.</p></div>`;
   }
+  // Right after GitHub: the other two services, optional, one click each.
+  function welcome() {
+    const row = (x) => `<div class="m-prop"><span style="color:var(--muted);display:grid">${KINDS[x].icon.replace("<svg", '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4"')}</span><span class="k" style="color:var(--ink)">${KINDS[x].name}</span><span class="v">${world.accounts[x] ? `<span class="muted" style="display:inline-flex;align-items:center;gap:8px">${M.dot("ok")}Connected</span>` : M.btn("Connect", `acct:${x}`)}</span></div>`;
+    return `<div class="signin">${M.widget("", `<div class="lead">${I.github}</div><p class="t-figure">You're in</p><p class="muted" style="margin-top:6px">Signed in as ${OWNER}. Use Vercel or Supabase too? Bridge can show their deploys and data in your blocks.</p>`, { cls: "hero" })}
+      ${M.props(row("vercel"), row("supabase"))}
+      ${M.btn(world.accounts.vercel || world.accounts.supabase ? "Continue" : "Not now", "done", { wide: true })}
+      <p class="t-note" style="padding:4px 10px 6px">You can connect them later from a block or from Account.</p></div>`;
+  }
+  // Connecting Vercel or Supabase: they ask you once, then Bridge can read your projects.
+  function auth() {
+    const k = KINDS[ui.auth];
+    return `<div class="v">${M.widget("", `<div style="display:flex;justify-content:flex-end">${ui.authDone ? M.ring({ p: 1 }) : M.ring({ spin: true })}</div>
+      <p class="t-figure" style="margin-top:20px">${ui.authDone ? `${k.name} connected` : `Connecting ${k.name}`}</p>
+      <p class="t-note" style="margin-top:4px">${ui.authDone ? `Bridge can now see your ${k.name} projects.` : `${k.name} opens in a new window. Sign in with GitHub there, then allow Bridge to read your projects. Bridge never sees your password.`}</p>
+      <div style="margin-top:16px">${M.rows([[ "ok", "Sign in with GitHub", `On ${k.name}`], [ui.authDone ? "ok" : "busy", "Allow Bridge", "Read projects and deploys"], [ui.authDone ? "ok" : "", "Back to Bridge", ""]])}</div>`)}
+      ${ui.authDone ? "" : M.btns(M.btn("Cancel", "authcancel", { quiet: true }))}</div>`;
+  }
   function home() {
     const q = ui.q.trim().toLowerCase();
     const status = M.widget("Status", `<p class="t-figure" style="margin-top:22px">${sites().length} sites</p>
@@ -783,19 +800,19 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
 
   // ---------------- morphing
   let cur = null;
-  const html = () => ({ pill: () => pillHtml(ui, phone, ui.note ? { linked: ui.note } : {}), signin, home, block: blockView, connectto: connectTo, choose: chooseView, activity: activityView, account: accountView, notify: notifyView })[ui.view]();
+  const html = () => ({ pill: () => pillHtml(ui, phone, ui.note ? { linked: ui.note } : {}), signin, welcome, auth, home, block: blockView, connectto: connectTo, choose: chooseView, activity: activityView, account: accountView, notify: notifyView })[ui.view]();
   function fit(inner = cur) {
     inner.style.height = ""; inner.classList.remove("scroll");
     let w;
     if (ui.view === "pill") { inner.style.width = "max-content"; inner.classList.add("measure"); w = Math.min(inner.offsetWidth + 1, maxW()); inner.classList.remove("measure"); }
-    else w = ui.view === "notify" || ui.view === "signin" ? Math.min(400, maxW()) : maxW();
+    else w = ["notify", "signin", "welcome"].includes(ui.view) ? Math.min(400, maxW()) : maxW();
     inner.style.width = w + "px";
     const h = inner.offsetHeight, maxH = phone ? 690 : 700, H = Math.min(h, maxH);
     if (h > maxH) { inner.classList.add("scroll"); inner.style.height = H + "px"; }
     island.style.width = w + "px"; island.style.height = H + "px";
     island.classList.toggle("open", ui.view !== "pill");
-    island.classList.toggle("center", ui.view === "signin");
-    screen.classList.toggle("out", ui.view === "signin");
+    island.classList.toggle("center", ui.view === "signin" || ui.view === "welcome");
+    screen.classList.toggle("out", ui.view === "signin" || ui.view === "welcome");
     slides(inner);
   }
   function show(view, opts = {}) {
@@ -827,7 +844,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     ui.sel = id; ui.tab = (TABS[b.type].find(([k]) => k === tab) || TABS[b.type][0])[0];
     show("block"); broadcast();
   }
-  const collapse = () => { if (ui.view !== "pill" && ui.view !== "signin") { if (ui.view === "choose") dropEmpty(); const had = ui.sel; ui.sel = null; show("pill"); if (had) broadcast(); } };
+  const collapse = () => { if (!["pill", "signin", "welcome", "auth"].includes(ui.view)) { if (ui.view === "choose") dropEmpty(); const had = ui.sel; ui.sel = null; show("pill"); if (had) broadcast(); } };
 
   // ---------------- editing blocks (shared by both windows through `world`)
   function link(from, to) {
@@ -843,6 +860,16 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     broadcast("stage");
     const only = from && allowedFrom(from).length === 1 ? allowedFrom(from)[0] : null;
     ui.sel = id; ui.pick = only; ui.q = ""; show("choose");
+  }
+  // A service's own sign-in, then back to where you were.
+  function connectAccount(x) {
+    ui.back = { view: ui.view, pick: ui.pick, tab: ui.tab, sel: ui.sel };
+    ui.auth = x; ui.authDone = false; show("auth");
+    ui.authTimer = setTimeout(() => {
+      if (ui.view !== "auth") return;
+      world.accounts[x] = true; ui.authDone = true; cur.innerHTML = html(); fit();
+      ui.authTimer = setTimeout(() => { if (ui.view !== "auth") return; show(ui.back.view, ui.back); wins.forEach((w) => w !== me && w.ui.view !== "pill" && w.patch()); }, 1300);
+    }, 2000);
   }
   // The first place on the canvas, column by column, where a new block overlaps nothing.
   function freeSpot() {
@@ -888,7 +915,9 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     if (t.dataset.themeSet) return setTheme(t.dataset.themeSet);
     const go = t.dataset.go; if (!go) return;
     if (go === "pill") return errSite() && !ui.sel ? openBlock(repoOf(errSite()).id) : ui.sel && blk(ui.sel)?.type ? openBlock(ui.sel) : show("home", { q: "" });
-    if (go === "signin") { world.signedIn = true; marksSigned(); return wins.forEach((w) => w.show("pill")); }
+    if (go === "signin") { world.signedIn = true; marksSigned(); return wins.forEach((w) => w.show("welcome")); }
+    if (go === "done") return wins.forEach((w) => w.show("pill"));
+    if (go === "authcancel") { clearTimeout(ui.authTimer); return show(ui.back.view, ui.back); }
     if (go === "signout") { world.signedIn = false; marksSigned(); return wins.forEach((w) => w.show("signin")); }
     if (go === "home") { ui.sel = null; broadcast(); return show("home", { q: "" }); }
     if (go.startsWith("block:")) return openBlock(go.slice(6));
@@ -901,7 +930,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     if (go.startsWith("fill:")) return fill(go.slice(5));
     if (go === "typed") { const v = $("#typed", cur)?.value.trim(); return v ? fill(v) : $("#typed", cur)?.focus(); }
     if (go === "remove") return remove();
-    if (go.startsWith("acct:")) { world.accounts[go.slice(5)] = true; cur.innerHTML = html(); fit(); return wins.forEach((w) => w !== me && w.ui.view !== "pill" && w.patch()); }
+    if (go.startsWith("acct:")) return connectAccount(go.slice(5));
     if (["activity", "account"].includes(go)) return show(go);
     if (go === "every") { ui.every = ui.every >= 60 ? 5 : ui.every === 5 ? 15 : ui.every + 15; return patch(); }
     if (go === "auto") { const on = t.getAttribute("aria-pressed") !== "true"; return t.setAttribute("aria-pressed", on); }
@@ -1048,7 +1077,7 @@ async function tour() {
   const w = async (ms) => { await sleep(ms); if (id !== tourId) throw 0; };
   reset(); world.signedIn = false; marksSigned(); wins.forEach((b) => b.show("signin"));
   try {
-    await w(2200); world.signedIn = true; marksSigned(); wins.forEach((b) => b.show("pill")); await w(2000);
+    await w(2200); world.signedIn = true; marksSigned(); wins.forEach((b) => b.show("welcome")); await w(2400); wins.forEach((b) => b.show("pill")); await w(2000);
     wins.forEach((b) => b.show("home", { q: "", noFocus: true })); await w(2400);
     wins.forEach((b) => b.openBlock("r-sahko", "pipeline")); await w(2600);
     startSync("sahko"); await w(6800);
