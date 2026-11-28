@@ -79,7 +79,7 @@ button, input { font: inherit; color: inherit; }
 /* Round: a 40px circle button (close, account). */
 .m-round { width: 40px; height: 40px; border-radius: 50%; border: 0; padding: 0; background: var(--surface); display: grid; place-items: center; flex: none; cursor: pointer; color: var(--muted); }
 .m-round:hover { background: var(--raised); color: var(--ink); }
-.m-round svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+.m-round svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.6; fill: none; }
 /* Tabs: a pill of choices with one sliding highlight. */
 .m-tabs { position: relative; display: inline-flex; max-width: 100%; padding: 4px; gap: 2px; background: var(--surface); border-radius: 999px; overflow-x: auto; scrollbar-width: none; }
 .m-tabs::-webkit-scrollbar { display: none; }
@@ -303,6 +303,10 @@ button.m-port:hover { transform: scale(1.35); background: var(--ink); }
 .linking .blk.from, .linking .blk.target { opacity: 1; }
 .linking .blk.target { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .linking .blk.target.over { background: var(--raised); transform: scale(1.03); }
+.m-expand > .more { display: none; margin-top: 14px; }
+.m-expand.open > .more { display: block; animation: rise .4s var(--spring) both; }
+.m-expand > .icon { transition: transform .3s var(--spring); }
+.m-expand.open > .icon { transform: rotate(45deg); }
 svg.dragline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 4; }
 svg.dragline path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 5; stroke-linecap: round; }
 svg.dragline circle { fill: var(--ink); }
@@ -388,6 +392,7 @@ const I = {
   framer: '<svg viewBox="0 0 20 20"><path d="M5 2.5h10v5H10L5 2.5Z"/><path d="M5 7.5h5l5 5H5v-5Z"/><path d="M5 12.5h5v5l-5-5Z"/></svg>',
   repo: '<svg viewBox="0 0 20 20"><path d="M5 3.5h9.5v13H5.5A1.5 1.5 0 0 1 4 15V4.5a1 1 0 0 1 1-1Z"/><path d="M4 14.5h10.5"/></svg>',
   vercel: '<svg viewBox="0 0 20 20"><path d="M10 3.5 17 16H3L10 3.5Z"/></svg>',
+  plus: '<svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>',
   supabase: '<svg viewBox="0 0 20 20"><path d="M11 2.5 4 11.5h6l-1 6 7-9h-6l1-6Z"/></svg>',
   domain: '<svg viewBox="0 0 20 20"><path d="M8 12l4-4"/><path d="M9.5 5.5l1-1a3.2 3.2 0 0 1 4.5 4.5l-1 1M10.5 14.5l-1 1A3.2 3.2 0 0 1 5 11l1-1"/></svg>',
   github: '<svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>',
@@ -401,7 +406,7 @@ const KINDS = {
   pages:    { name: "GitHub Pages",      icon: I.globe,    to: ["domain"],          what: "Free hosting for a public repository." },
   vercel:   { name: "Vercel",            icon: I.vercel,   to: ["domain"],          what: "Hosting for any repository, private ones included. Deploys after every sync." },
   domain:   { name: "Domain",            icon: I.domain,   to: [],                  what: "Your own address. Bridge checks its DNS and turns on HTTPS." },
-  supabase: { name: "Supabase",          icon: I.supabase, to: ["vercel", "repo"],  what: "A database. Bridge gives the host its address and key, or copies tables into a repository." },
+  supabase: { name: "Supabase",          icon: I.supabase, to: ["vercel", "repo"],  what: "Shows what a site uses Supabase for: sign-in, database, storage. Click one to look closer." },
 };
 const cableKind = (from, to) => (from.type === "framer" ? "design" : from.type === "supabase" ? "data" : from.type === "repo" && to.type === "repo" ? "content" : to.type === "domain" ? "domain" : "deploy");
 const portKind = (type) => ({ framer: "design", repo: "deploy", pages: "domain", vercel: "domain", supabase: "data" })[type] || "";
@@ -451,6 +456,8 @@ const M = {
       : st === "err" ? ["ok", "err", "", "ok"] : ["ok", "ok", "ok", "ok"];
     return `<div class="steps" title="Check, export, deploy, live">${s.map(M.dot).join("")}<span class="t-note">${st === "busy" ? step : st === "err" ? "Export failed" : "Shipped " + (b.shipped || "2 h ago")}</span></div>`;
   },
+  // Expand: a widget that opens in place to show more. No settings, just a closer look.
+  expand: (id, label, figure, note, detail, open) => `<div class="m-widget click m-expand${open ? " open" : ""}" data-exp="${id}"><p class="t-note">${label}</p><span class="icon">${I.plus}</span><p class="t-figure clip" style="margin-top:22px">${figure}</p><p class="t-note clip">${note}</p><div class="more">${detail}</div></div>`,
   progress: () => '<div class="m-progress"><i></i></div>',
 };
 
@@ -461,7 +468,7 @@ const START = () => ({
     { id: "f-issei", type: "framer", name: "issei-en.framer.website", site: "issei", x: 0, y: 0, published: "2 h ago" },
     { id: "r-cms", type: "repo", name: "cms-content", x: 0, y: 118, note: "Copies posts/ into issei-en" },
     { id: "f-sahko", type: "framer", name: "sahko.framer.website", site: "sahko", x: 0, y: 236, published: "Yesterday" },
-    { id: "s-sahko", type: "supabase", name: "sahko-db", x: 0, y: 344, note: "eu-north-1 · 4 tables" },
+    { id: "s-sahko", type: "supabase", name: "sahko-db", x: 0, y: 344, note: "Sign-in · Database · Storage" },
     { id: "f-studio", type: "framer", name: "studio.framer.website", site: "studio", x: 0, y: 452, published: "12 min ago" },
     { id: "r-issei", type: "repo", name: "issei-en", site: "issei", x: 290, y: 50 },
     { id: "r-sahko", type: "repo", name: "sahko", site: "sahko", priv: true, x: 290, y: 236 },
@@ -474,7 +481,7 @@ const START = () => ({
   ],
   links: [["f-issei", "r-issei"], ["r-cms", "r-issei"], ["f-sahko", "r-sahko"], ["f-studio", "r-studio"], ["r-issei", "p-issei"], ["r-sahko", "v-sahko"], ["s-sahko", "v-sahko"], ["r-studio", "p-studio"], ["p-issei", "d-issei"], ["v-sahko", "d-sahko"]],
 });
-const world = { ...START(), scenario: "sync", syncing: null, startedAt: Date.now(), step: "Checking Framer", shipped: null, nextAt: Date.now() + 8 * 60e3 + 21e3, signedIn: true, seq: 0 };
+const world = { ...START(), scenario: "sync", syncing: null, startedAt: Date.now(), step: "Checking Framer", shipped: null, nextAt: Date.now() + 8 * 60e3 + 21e3, signedIn: true, seq: 0, accounts: { vercel: false, supabase: false } };
 const blk = (id) => world.blocks.find((b) => b.id === id);
 const hasIn = (b) => Object.values(KINDS).some((k) => k.to.includes(b.type));
 const siteBusy = (site) => world.syncing === site || (world.scenario === "busy" && site === "sahko" && !world.shipped);
@@ -507,7 +514,7 @@ const store = { get: (k) => mem[k], set: (k, v) => (mem[k] = v) };
 const CATALOG = {
   repo: ["issei-en", "sahko", "studio", "cms-content", "ledger", "portfolio-2024", "notes", "design-tokens"].map((n) => [n, `${OWNER}/${n}`]),
   vercel: [["sahko", "sahko.vercel.app"], ["ledger-app", "ledger-app.vercel.app"], ["portfolio", "portfolio-gr.vercel.app"]],
-  supabase: [["sahko-db", "eu-north-1"], ["ledger", "us-east-1"]],
+  supabase: [["sahko-db", "Sign-in, database, storage"], ["ledger", "Database"]],
   framer: [["portfolio.framer.website", "Used before"], ["old-site.framer.website", "Used before"]],
   pages: [], domain: [],
 };
@@ -523,14 +530,14 @@ function pillHtml(ui, phone, f = {}) {
   else if (err) { lead = M.ring({ sm: true, c: "err" }); say = `<span>${esc(nameOf(err))}</span><span class="muted">Export failed</span>`; chip = M.btn("Try again", "act:retry"); }
   else if (sel && sel.type) { say = `${M.dot(stOf(sel))}<span>${esc(sel.name)}</span>${phone ? "" : `<span class="muted">${KINDS[sel.type].name}</span>`}`; }
   else { say = `${M.dot("ok")}<span>${sites().length} sites in sync</span>`; chip = `<span class="chip" data-cd>${left()}</span>`; }
-  return `<div class="pill" data-go="pill"><span class="lead">${lead}</span><span class="say">${say}</span>${chip}${M.round('<span class="t-note" style="color:inherit">G</span>', 'data-go="account" aria-label="Account" style="margin-left:4px"')}${track}</div>`;
+  return `<div class="pill" data-go="pill"><span class="lead">${lead}</span><span class="say">${say}</span>${chip}${M.round(I.plus, 'data-go="add" aria-label="Add a block" style="margin-left:4px"')}${M.round('<span class="t-note" style="color:inherit">G</span>', 'data-go="account" aria-label="Account"')}${track}</div>`;
 }
 
 // ============================================================ one window
 function createBridge(root, { phone = false, scale = () => 1 } = {}) {
   root.innerHTML = `<div class="screen${phone ? " phone-screen" : ""}"><div class="stage"></div></div><div class="island"></div>`;
   const screen = $(".screen", root), stage = $(".stage", root), island = $(".island", root);
-  const ui = { view: "pill", sel: null, tab: "overview", q: "", hl: 0, pick: null, pickFrom: null, every: 15, auto: true, host: "pages", note: null };
+  const ui = { open: new Set(), view: "pill", sel: null, tab: "overview", q: "", hl: 0, pick: null, pickFrom: null, every: 15, auto: true, host: "pages", note: null };
   const maxW = () => (phone ? Math.min(370, root.clientWidth - 20) : 540);
   let cables = null, mapEl = null;
 
@@ -669,7 +676,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
       ${M.btns(M.btn("Add a block", "add"), M.btn("Sync all", "act:syncall"), M.btn("Activity", "activity", { quiet: true }))}
     </div>`;
   }
-  const TABS = { repo: [["overview", "Overview"], ["pipeline", "Pipeline"], ["activity", "Activity"], ["settings", "Settings"]], framer: [["overview", "Overview"], ["activity", "Activity"]], pages: [["overview", "Overview"], ["settings", "Settings"]], vercel: [["overview", "Overview"], ["settings", "Settings"]], domain: [["overview", "Overview"]], supabase: [["overview", "Overview"], ["settings", "Settings"]] };
+  const TABS = { repo: [["overview", "Overview"], ["pipeline", "Pipeline"], ["activity", "Activity"], ["settings", "Settings"]], framer: [["overview", "Overview"], ["activity", "Activity"]], pages: [["overview", "Overview"]], vercel: [["overview", "Overview"]], domain: [["overview", "Overview"]], supabase: [["overview", "Overview"]] };
   function blockView() {
     const b = blk(ui.sel), k = KINDS[b.type];
     const tabs = TABS[b.type];
@@ -709,15 +716,23 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
       return `<div class="grid2">${M.stat("Published", esc(b.published), "Build b4f21c", { icon: I.clock })}${M.stat("Pages", 14, "2 CMS collections", { icon: I.pages })}</div>${connections(b)}${M.btns(connect, M.btn("View site", "", { quiet: true }))}`;
     }
     if (b.type === "vercel" || b.type === "pages") {
-      if (ui.tab === "settings") return b.type === "vercel"
-        ? M.props(M.prop.value("Project", esc(b.name)), M.prop.value("Folder it deploys", "site"), M.prop.toggle("Wait for Vercel in the sync", true, "auto")) + `<p class="t-note" style="padding:0 10px">Vercel deploys after every sync. Bridge waits for it and reports the result.</p>` + M.btns(M.btn("Remove block", "remove", { quiet: true }))
-        : M.props(M.prop.value("Branch", "main"), M.prop.value("Folder", "site"), M.prop.toggle("Enforce HTTPS", true, "auto")) + M.btns(M.btn("Remove block", "remove", { quiet: true }));
-      return `${M.stat("Serving at", esc(b.note || ""), b.type === "vercel" ? "Last deploy 2 h ago · Ready" : "Last deploy 2 h ago", { icon: I.globe })}${connections(b)}${M.btns(connect, M.btn("View site", "", { quiet: true }))}`;
+      const deploys = M.rows([["ok", "From sync b4f21c", "Took 0:21", "10:41"], ["ok", "From sync 9e02aa", "Took 0:19", "Yesterday"], ["ok", "From sync 51c7d0", "Took 0:24", "Mon"]]);
+      const how = b.type === "vercel" && !world.accounts.vercel ? `<p class="t-note" style="margin-top:12px">Read from GitHub, where Vercel reports each deploy. ${M.btn("See everything in Vercel", "acct:vercel", { quiet: true })}</p>` : "";
+      return `<div class="stack">${M.stat("Serving at", esc(b.note || ""), "HTTPS on", { icon: I.globe })}
+        ${M.expand("deploys", "Deploys", "Ready", "Last one 2 h ago · after every sync", deploys + how, ui.open.has("deploys"))}</div>
+        ${connections(b)}${M.btns(connect, M.btn("View site", "", { quiet: true }), M.btn("Remove block", "remove", { quiet: true }))}`;
     }
     if (b.type === "domain") return `${M.stat("DNS", b.dns === "busy" ? "Waiting" : "Correct", b.dns === "busy" ? "Add a CNAME record pointing at cname.vercel-dns.com" : "HTTPS on · checked 4 min ago", { icon: I.domain })}${connections(b)}${M.btns(M.btn("Check again", ""), M.btn("Remove block", "remove", { quiet: true }))}`;
     if (b.type === "supabase") {
-      if (ui.tab === "settings") return M.props(M.prop.toggle("Give Vercel the address and key", true, "auto"), M.prop.toggle("Copy tables into a repository", false, "auto")) + `<p class="t-note" style="padding:0 10px">Bridge saves the project's address and public key as settings on the host. The secret key is never copied.</p>`;
-      return `<div class="grid2">${M.stat("Tables", 4, "posts, authors, tags, pages", { icon: I.supabase })}${M.stat("Region", "eu-north-1", "Healthy")}</div>${connections(b)}${M.btns(connect, M.btn("Open in Supabase", "", { quiet: true }))}`;
+      const on = world.accounts.supabase;
+      const uses = [
+        ["auth", "Sign-in", on ? "128 people" : "In use", on ? "With GitHub and email" : "Found in sahko's code", [["", "GitHub", "", "94 people"], ["", "Email", "", "34 people"], ["", "Newest sign-up", "", "2 h ago"]]],
+        ["db", "Database", on ? "4 tables" : "In use", on ? "1,204 rows" : "Found in sahko's code", [["", "posts", "", "812 rows"], ["", "pages", "", "348 rows"], ["", "tags", "", "38 rows"], ["", "authors", "", "6 rows"]]],
+        ["storage", "Storage", on ? "340 MB" : "In use", on ? "2 buckets" : "Found in sahko's code", [["", "images", "Public", "318 MB"], ["", "uploads", "Private", "22 MB"]]],
+      ];
+      const ask = M.widget("", `<p>See the numbers</p><p class="t-note" style="margin-top:2px">You sign in to Supabase with GitHub, so this is one click and no password.</p><div style="margin-top:12px">${M.btns(M.btn(`${I.github}Continue with GitHub`, "acct:supabase"))}</div>`);
+      return `<div class="stack">${on ? "" : ask}${uses.map(([id, label, fig, note, rows]) => M.expand(id, label, fig, note, on ? M.rows(rows) + `<div style="margin-top:12px">${M.btn("Open in Supabase", "", { quiet: true })}</div>` : `<p class="t-note">Connect Supabase above to see what's inside.</p>`, ui.open.has(id))).join("")}</div>
+        ${connections(b)}${M.btns(connect, M.btn("Remove block", "remove", { quiet: true }))}`;
     }
     return "";
   }
@@ -738,12 +753,15 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
       <div class="tiles">${Object.entries(KINDS).filter(([t]) => allowed.includes(t)).map(([t, k]) => `<button class="tile" data-kind="${t}"><span class="icon">${k.icon}</span><span>${k.name}</span><span class="t-note">${k.what}</span></button>`).join("")}</div></div>`;
     const t = ui.pick, k = KINDS[t];
     const q = ui.q.trim().toLowerCase();
-    const items = (t === "pages" && from ? [[from.name, `${OWNER}.github.io/${from.name}`]] : CATALOG[t]).filter(([n]) => !q || n.includes(q));
+    const known = { vercel: [["sahko", "Linked to sahko on GitHub"]], supabase: [["sahko-db", "Found in sahko's code"]] };
+    const locked = (t === "vercel" || t === "supabase") && !world.accounts[t];
+    const items = (t === "pages" && from ? [[from.name, `${OWNER}.github.io/${from.name}`]] : locked ? known[t] : CATALOG[t]).filter(([n]) => !q || n.includes(q));
+    const ask = locked ? M.widget("", `<p>See all your ${k.name} projects</p><p class="t-note" style="margin-top:2px">These were found through GitHub. You sign in to ${k.name} with GitHub, so the rest is one click.</p><div style="margin-top:12px">${M.btns(M.btn(`${I.github}Continue with GitHub`, `acct:${t}`))}</div>`) : "";
     const typed = t === "framer" || t === "domain";
     return `<div class="v">${head(k.name, "unpick")}
       ${typed ? M.props(M.prop.text(t === "framer" ? "Published site" : "Domain", "", { id: "typed", ph: t === "framer" ? "yoursite.framer.website" : "www.example.com" })) + `<p class="t-note" style="padding:0 10px">${t === "framer" ? "The address visitors see, not the editor link." : "Bridge shows the DNS record to add, then checks it."}</p>${M.btns(M.btn("Add", "typed"))}`
         : `<label class="search">${I.search}<input id="q" placeholder="Search your ${t === "repo" ? "repositories" : t === "vercel" ? "Vercel projects" : t === "supabase" ? "Supabase projects" : "repositories"}" value="${esc(ui.q)}" autocomplete="off"></label>`}
-      <div class="stack" id="results">${items.map(([n, note]) => `<button class="pick" data-go="fill:${esc(n)}">${k.icon.replace("<svg", '<svg width="18" height="18" fill="none" stroke="var(--muted)" stroke-width="1.4"')}<span class="clip">${esc(n)}</span><span class="t-note">${esc(note)}</span></button>`).join("")}
+      ${ask}<div class="stack" id="results">${items.map(([n, note]) => `<button class="pick" data-go="fill:${esc(n)}">${k.icon.replace("<svg", '<svg width="18" height="18" fill="none" stroke="var(--muted)" stroke-width="1.4"')}<span class="clip">${esc(n)}</span><span class="t-note">${esc(note)}</span></button>`).join("")}
         ${t === "repo" || t === "vercel" ? `<button class="pick" data-go="fill:new"><span style="width:18px;text-align:center">+</span><span>${t === "repo" ? "New repository" : "New Vercel project"}</span></button>` : ""}</div></div>`;
   }
   const activityView = () => `<div class="v">${head("Activity")}${M.widget("", M.rows([...(busySite() ? [["busy", esc(nameOf(busySite())), `Syncing · ${world.step}`, "Now"]] : []), ...(errSite() ? [["err", esc(nameOf(errSite())), "Export failed, live site kept", "12:08"]] : []),
@@ -753,7 +771,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     const sw = (k) => `<span style="display:inline-flex;align-items:center;gap:12px"><i style="width:22px;height:2.5px;border-radius:2px;background:var(--k-${k})"></i>`;
     return `<div class="v">${head("Account")}
       ${M.widget("Signed in with GitHub", `<p class="t-figure clip" style="margin-top:22px">${OWNER}</p><p class="t-note" style="margin-top:4px">Your blocks follow you to every device.</p>`)}
-      ${M.props(M.prop.value("Appearance", M.tabs("themeseg", [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]], t, "theme-set")), M.prop.value("Vercel", "Connected"), M.prop.value("Supabase", `<span class="muted">Not connected</span>`))}
+      ${M.props(M.prop.value("Appearance", M.tabs("themeseg", [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]], t, "theme-set")), ...["vercel", "supabase"].map((x) => M.prop.value(KINDS[x].name, world.accounts[x] ? "Connected" : M.btn("Connect", `acct:${x}`, { quiet: true }))))}
       ${M.widget("Cables", `<div style="margin-top:12px">${M.rows([[null, sw("design") + "Design, from Framer</span>"], [null, sw("content") + "Files, between repositories</span>"], [null, sw("deploy") + "Deploys, to hosting</span>"], [null, sw("domain") + "Addresses, to a domain</span>"], [null, sw("data") + "Data, from Supabase</span>"], [null, `<span style="display:inline-flex;align-items:center;gap:12px"><i style="width:7px;height:16px;border-radius:2.5px;background:var(--tie);margin:0 7px"></i>Tie</span>`, "Drag across cables to tie them. Double-click to cut."]])}</div>`)}
       ${M.btns(M.btn("Sign out", "signout", { quiet: true }))}</div>`;
   }
@@ -826,6 +844,12 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     const only = from && allowedFrom(from).length === 1 ? allowedFrom(from)[0] : null;
     ui.sel = id; ui.pick = only; ui.q = ""; show("choose");
   }
+  // The first place on the canvas, column by column, where a new block overlaps nothing.
+  function freeSpot() {
+    const clear = (x, y) => world.blocks.every((b) => x + 210 < b.x - 20 || x > b.x + 230 || y + 120 < b.y - 10 || y > b.y + 130);
+    for (const x of [870, 580, 290, 0]) for (let y = 0; y <= 460; y += 20) if (clear(x, y)) return { x, y };
+    return { x: 870, y: Math.max(...world.blocks.map((b) => b.y)) + 130 };
+  }
   function dropEmpty() {
     const b = blk(ui.sel);
     if (b && !b.type) { world.blocks = world.blocks.filter((x) => x !== b); broadcast("stage"); }
@@ -854,11 +878,12 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
   }
 
   island.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-go],[data-close],[data-tab],[data-theme-set],[data-kind]");
+    const t = e.target.closest("[data-go],[data-close],[data-tab],[data-theme-set],[data-kind],[data-exp]");
     if (!t) return;
     e.stopPropagation(); e.preventDefault();
     if (t.dataset.close !== undefined) return collapse();
     if (t.dataset.kind) { ui.pick = t.dataset.kind; ui.q = ""; return show("choose"); }
+    if (t.dataset.exp && !e.target.closest("[data-go]")) { const id = t.dataset.exp; ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); t.classList.toggle("open", ui.open.has(id)); return fit(); }
     if (t.dataset.tab) { ui.tab = t.dataset.tab; $$("#tabs button", cur).forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === ui.tab)); slides(cur); return patch(); }
     if (t.dataset.themeSet) return setTheme(t.dataset.themeSet);
     const go = t.dataset.go; if (!go) return;
@@ -867,7 +892,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     if (go === "signout") { world.signedIn = false; marksSigned(); return wins.forEach((w) => w.show("signin")); }
     if (go === "home") { ui.sel = null; broadcast(); return show("home", { q: "" }); }
     if (go.startsWith("block:")) return openBlock(go.slice(6));
-    if (go === "add") { const p = phone ? { x: 0, y: 0 } : { x: 870, y: Math.max(...world.blocks.map((b) => b.y)) + 120 }; return newBlock(p.x, p.y, null); }
+    if (go === "add") { const p = phone ? { x: 0, y: 0 } : freeSpot(); return newBlock(p.x, p.y, null); }
     if (go === "connectto") return show("connectto");
     if (go.startsWith("link:")) { link(ui.sel, go.slice(5)); return openBlock(ui.sel); }
     if (go === "newfrom") { const a = blk(ui.sel); return newBlock(a.x + 290, a.y + 20, a); }
@@ -876,6 +901,7 @@ function createBridge(root, { phone = false, scale = () => 1 } = {}) {
     if (go.startsWith("fill:")) return fill(go.slice(5));
     if (go === "typed") { const v = $("#typed", cur)?.value.trim(); return v ? fill(v) : $("#typed", cur)?.focus(); }
     if (go === "remove") return remove();
+    if (go.startsWith("acct:")) { world.accounts[go.slice(5)] = true; cur.innerHTML = html(); fit(); return wins.forEach((w) => w !== me && w.ui.view !== "pill" && w.patch()); }
     if (["activity", "account"].includes(go)) return show(go);
     if (go === "every") { ui.every = ui.every >= 60 ? 5 : ui.every === 5 ? 15 : ui.every + 15; return patch(); }
     if (go === "auto") { const on = t.getAttribute("aria-pressed") !== "true"; return t.setAttribute("aria-pressed", on); }
@@ -945,7 +971,7 @@ function marksSigned() { $$("#signed button").forEach((b) => b.setAttribute("ari
 $("#scenario").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { stopTour(); setScenario(b.dataset.s); } });
 $("#signed").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; stopTour(); world.signedIn = b.dataset.v === "in"; marksSigned(); wins.forEach((w) => w.show(world.signedIn ? "pill" : "signin")); });
 $("#reset").addEventListener("click", () => { stopTour(); reset(); });
-function reset() { Object.assign(world, START(), { scenario: "sync", syncing: null, shipped: null, signedIn: true }); wins.forEach((w) => { w.ui.sel = null; w.show("pill"); }); marks(); marksSigned(); refreshAll(); }
+function reset() { Object.assign(world, START(), { scenario: "sync", syncing: null, shipped: null, signedIn: true, accounts: { vercel: false, supabase: false } }); wins.forEach((w) => { w.ui.sel = null; w.show("pill"); }); marks(); marksSigned(); refreshAll(); }
 function setTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   try { localStorage.setItem("bridge-island:theme", t); } catch {}
@@ -1003,6 +1029,7 @@ function masters() {
       <div><span class="t-note">Note 13</span><span class="t-note">Labels, times and hints. What you read second.</span></div></div>`),
     cell("Bar", "Status, always on top", `<div class="island"><div class="inner">${pillHtml(null, false, { busy: null, err: null, shipped: null, sel: null })}</div></div>`),
     cell("Widget · Stat", "One figure", M.stat("Next check", `<span data-cd>${left()}</span>`, "Every 15 min", { icon: I.clock })),
+    cell("Widget · Expand", "Opens in place", M.expand("m", "Database", "4 tables", "1,204 rows", M.rows([["", "posts", "", "812 rows"], ["", "pages", "", "348 rows"]]), true)),
     cell("Tile", "Choosing a kind", `<div class="tiles"><button class="tile"><span class="icon">${I.vercel}</span><span>Vercel</span><span class="t-note">Hosting</span></button><button class="tile"><span class="icon">${I.supabase}</span><span>Supabase</span><span class="t-note">A database</span></button></div>`),
     cell("Prop", "Settings and forms", M.props(M.prop.choice("Hosting", "GitHub Pages", ""), M.prop.slider("Check every", "15 min", 30, ""), M.prop.toggle("Auto-sync", true, ""), M.prop.text("Domain", "issei-en.com"))),
     cell("Button · Tabs", "Doing and choosing", M.btns(M.btn("Sync now"), M.btn("View site", "", { quiet: true })) + `<div>${M.tabs("mt", [["a", "Overview"], ["b", "Pipeline"], ["c", "Settings"]], "a")}</div>`),
