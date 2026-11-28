@@ -1,20 +1,23 @@
 # Bridge
 
-Design in Framer, host on GitHub. Framer Bridge connects a published Framer
-site to a GitHub repository and keeps a GitHub Pages copy of it in sync.
+Bridge connects your sites, code and hosting, and keeps them in sync. It
+connects a published Framer site to a GitHub repository and keeps a copy of it
+there, hosted on GitHub Pages or Vercel, and it copies folders between
+repositories.
 
 **Open the app:** https://framer-bridge-khaki.vercel.app/ (also still at https://geremyrobinson.github.io/framer-bridge/)
 
 ## How it works
 
-1. Sign in with GitHub (through Supabase, see `account.js`), or paste a GitHub
+1. Sign in with GitHub (through Supabase, see `src/lib/account.js`), or paste a GitHub
    token with the `repo` and `workflow` scopes. Either way the GitHub token
    stays in your browser; the app has no server and talks to GitHub directly.
    Signed in with GitHub, your sites are saved per user in Supabase
    (`supabase/schema.sql`, one row per user behind row-level security), so
    they follow you to every device.
-2. Connect a project: paste the published Framer address, choose a new or
-   existing repository, and optionally a custom domain. The app turns on
+2. Connect a site: add a Framer site block (the + in the bar), then drag its
+   dot to a repository block, or drop it on empty space and pick a repository
+   or a new one. The app turns on
    GitHub Pages and commits these to the repo:
    - `.github/workflows/sync.yml`, the sync workflow
    - `tools/export.mjs`, the exporter
@@ -42,8 +45,8 @@ site to a GitHub repository and keeps a GitHub Pages copy of it in sync.
 
 GitHub Pages on a private repository needs a paid GitHub plan, so Bridge hosts a
 site connected to a private repository on Vercel instead (`"host": "vercel"` in
-`.site.json`). No token is involved. After the first sync, the project's Live site
-step shows **Link to Vercel**: it opens Vercel's import page for the repository,
+`.site.json`). No token is involved. After the first sync, the site's Vercel
+block shows **Link to Vercel**: it opens Vercel's import page for the repository,
 where you set Root Directory to `site` (Vercel may suggest `app`, the React
 rebuild) and click Deploy (the first time, Vercel asks to install its GitHub app).
 From then on Vercel's GitHub app deploys `site/` every time the sync commits a new
@@ -54,22 +57,22 @@ repository's commits written by its owner.
 
 Bridge finds the site at `<repository>.vercel.app`; if Vercel gave it another name,
 or it has a custom domain (added in the project's settings on Vercel), enter that
-address in the connection's Settings. Any connection can move between GitHub Pages
-and Vercel in its Settings.
+address in the repository block's Settings. Any connection can move between GitHub
+Pages and Vercel in its Settings.
 
 ## Domains
 
-Domains in the side menu (or the Domains row on the Live card) lists the site's custom domains and checks each one live over DNS-over-HTTPS. For a domain that does not point here yet, it says where the domain's DNS is managed (Squarespace Domains, Cloudflare, Vercel and so on) and shows the exact records to change, with Copy buttons. It suggests the domain the Framer site is published on, read from the exported homepage.
+Each custom domain is a block after the site's GitHub Pages or Vercel block: drag from the hosting block's dot (or use Add a domain on it) to add one. Bridge checks each domain live over DNS-over-HTTPS. For a domain that does not point here yet, it says where the domain's DNS is managed (Squarespace Domains, Cloudflare, Vercel and so on) and shows the exact records to change, with Copy buttons. It suggests the domain the Framer site is published on, read from the exported homepage.
 
 Bridge never changes DNS records itself. Only the web records it shows need to change; email records (MX, SPF, DKIM, DMARC) stay as they are. Once every domain is green, remove the domain from the site in Framer.
 
-On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom domain. On Vercel the domains are saved to `.site.json`; to attach them to the Vercel project from Bridge, paste a Vercel token in the dialog (it is kept in this browser only). Without one, add them in the Vercel project's Domains settings.
+On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom domain. On Vercel the domains are saved to `.site.json`; to attach them to the Vercel project from Bridge, connect Vercel in Account with a Vercel token (it is kept in this browser only). Without one, add them in the Vercel project's Domains settings.
 
 ## Linking repositories
 
 A GitHub repository can be a source too: a CMS content repo, a ledger's data,
-anything kept in Git. Add it on the map ("Add a source" → GitHub repo), then
-drag its dot to another repository and pick a branch, a folder to copy (or the
+anything kept in Git. Add it as a block (the + in the bar, then GitHub
+repository), then drag its dot to another repository and pick a branch, a folder to copy (or the
 whole repository) and the folder to copy it into. From then on every push to
 that branch copies the folder over, replacing what's in the destination folder.
 
@@ -90,30 +93,38 @@ destinations; when a pull changes a repo that is itself a source, it passes the
 news on. Unlinking removes those files (the copied folder stays), and removes
 the secret once a repo has no links left.
 
-## The map
+## The canvas and the bar
 
-Every connection on the map is a cable: Framer sites in teal, linked repositories in
-violet, grey and dashed while there's nothing to do, red when it's failing. Drag across
-two or more cables on an empty part of the map to tie them into a bundle, drag a tie to
-slide it along the bundle, and double-click it to cut it. Ties are springy: when the
-layout shifts they swing after their cables and settle. They're kept in your browser.
-The cables are drawn by `cables.js`.
+The canvas shows every connection as blocks joined by cables:
 
-On a desktop, the map and each project's flow fill the window as a canvas on a dot
-grid, with the controls floating over it. Scroll or swipe to move around, pinch or
-⌘/ctrl-scroll to zoom, hold space and drag to move, and press F (or Fit) to see
-everything. Zoomed out, the map's cards fold to their headings. "+ Add source" opens
-the form for a new source, and the information panel can be hidden. Narrower windows
-and phones keep the stacked layout.
+| Block | Its cable goes to | Cable colour |
+| --- | --- | --- |
+| Framer site | the repository it's exported into | teal |
+| GitHub repository | its hosting, or another repository it copies a folder into | blue to hosting, violet to a repository |
+| GitHub Pages, Vercel | the site's domains | grey |
+| Domain | | |
 
-Each project card shows four status lights:
+Drag from a block's dot to another block to connect them: while you drag, only the
+blocks that can take the cable stay lit. Drop on empty space (or double-click it)
+for a new block, then choose what it is. Drag a block to move it; positions are
+kept in your browser. Drag across two or more cables on an empty part of the canvas
+to tie them into a bundle, drag a tie to slide it, double-click it to cut it. Ties
+are springy and kept in your browser; the cables are drawn by `src/lib/cables.js`.
+Scroll to move around, pinch or ⌘/ctrl-scroll to zoom, hold space and drag to move,
+press F to fit. On a phone the blocks stack, one connection after another.
+
+Everything else lives in the bar at the top. At rest it says what's happening (how
+many sites, a countdown to the next check, a site syncing or failing). Click it, or
+press ⌘K, and it opens: search, every site, Add a block, Check all now, Activity
+and Account. Click a block and the bar shows that block: a repository has Overview,
+Pipeline, Activity and Settings; its card on the canvas shows four lights:
 
 | Light | Meaning |
 | --- | --- |
-| Framer | Can the published Framer site be reached |
-| Update | Was a new version found and exported ("Transferring" while it runs) |
-| Deploy | Was the export deployed to GitHub Pages |
-| Live | Is GitHub Pages serving the site |
+| Check | Can the published Framer site be reached |
+| Export | Was a new version found and exported |
+| Deploy | Was the export deployed to GitHub Pages or Vercel |
+| Live | Is the site being served |
 
 Green is done, pulsing amber is working, grey is nothing to do, red needs attention.
 A failed export never replaces the live site: the last good version stays up.
@@ -129,11 +140,26 @@ A failed export never replaces the live site: the last good version stays up.
   commits. Pressing **Sync now** or pushing anything wakes it up.
 - Pages on a private repository needs a paid GitHub plan.
 
+## Developing
+
+The app is React, built with Vite. `src/lib/` holds everything that talks to
+GitHub (no React in it); `src/ui/` holds the masters (`masters.jsx`, the only
+building blocks the screens use), the bar (`Island.jsx`, `views.jsx`) and the
+canvas (`Canvas.jsx`). Type comes in three sizes, set in `src/styles.css`.
+
+```sh
+npm install
+npm run dev            # http://localhost:5173
+sh scripts/build-site.sh && npm test   # builds _site, then tests it in Chromium
+```
+
+`npm test` drives the built app against an in-memory GitHub
+(`tests/mock-github.mjs`) through every feature: signing in, syncing, pausing,
+settings, connecting a site, linking and unlinking repositories, domains, the phone
+layout and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
+it also copies `template/` (the files Bridge installs in a repository) into the site.
+
 ## Font
 
-The interface is designed for ABC Areal (Dinamo), using its MONO axis for
-technical values. The font is licensed and its licence forbids storing it on a
-public server, so it is not in this repository. Browsers that have it installed
-use it; everyone else gets Helvetica and the system monospace. With a Dinamo web
-licence, put the file at `fonts/ABCArealSuperfamilyVariable.ttf` and remove
-`fonts/` from `.gitignore`.
+The interface is set in ABC Areal (Dinamo). Its licence covers this project, so the
+font ships with the app (`src/assets/`).

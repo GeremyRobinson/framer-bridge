@@ -216,7 +216,10 @@ await page.locator(".island .pill").getByRole("button", { name: "Account" }).cli
 await until(async () => (await barText()).includes("Signed in with GitHub"), "Account");
 await bar().getByRole("button", { name: "Dark" }).click();
 await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark", "dark appearance");
+await page.keyboard.press("Escape");
+await wait(900);
 await shot("10-dark");
+await page.locator(".island .pill").getByRole("button", { name: "Account" }).click();
 await bar().getByRole("button", { name: "Auto" }).click();
 
 console.log("Moving and tying");
