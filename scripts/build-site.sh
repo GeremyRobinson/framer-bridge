@@ -3,6 +3,8 @@
 set -e
 rm -rf _site && mkdir _site
 cp -r index.html app.js account.js cables.js style.css template vendor _site/
+# Design mock-ups, when the branch has any, are served at /mockups/.
+if [ -d mockups ]; then cp -r mockups _site/; fi
 # Version the script and stylesheet so browsers never mix an old copy of one
 # with a new copy of the page.
 v=$(echo "${VERCEL_GIT_COMMIT_SHA:-${GITHUB_SHA:-dev}}" | cut -c1-7)

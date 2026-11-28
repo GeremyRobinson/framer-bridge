@@ -1,0 +1,1044 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge Island</title>
+<style>
+/* Areal, from the licensed file. The build step inlines it for local viewing only. */
+@font-face { font-family: "Areal"; src: url("fonts/ABCArealSuperfamilyVariable.ttf") format("truetype"); font-weight: 400 700; }
+
+/* ============================================================ tokens
+   Three sizes, each with a job:
+   --note   13/18  Secondary: the label above a value, times, hints. You read it second.
+   --text   16/22  Everything you read or press: names, rows, buttons, inputs. One size,
+                   so the eye never re-adjusts between reading and doing.
+   --figure 32/36  The one thing a widget exists to show: a count, a countdown, an address.
+                   Readable at a glance, from across the room.
+   One weight (400). No letter spacing. Numbers use tabular figures so they don't jiggle. */
+:root {
+  --note: 13px; --note-lh: 18px;
+  --text: 16px; --text-lh: 22px;
+  --figure: 32px; --figure-lh: 36px;
+  --gap: 8px;            /* between widgets, buttons, rows */
+  --pad: 18px;           /* inside a widget */
+  --r-bar: 30px; --r-widget: 24px; --r-row: 18px; --r-thumb: 14px;
+  --spring: cubic-bezier(.32, 1.15, .42, 1); --ease: cubic-bezier(.4, 0, .2, 1);
+
+  --page: #fbfbfb; --surface: #f0f0f0; --raised: #e4e4e4; --sunk: #f7f7f7; --hair: rgba(0,0,0,.06);
+  --ink: #1b1b1b; --muted: #8f8f8f; --faint: #c4c4c4;
+  --ok: #22c55e; --busy: #f59e0b; --err: #ef4444;
+  --k-design: #1aa088; --k-content: #8a68d8;
+  --tie: #a3a3a3; --tie-edge: #777; --tie-shine: rgba(255,255,255,.55);
+  --shadow: 0 18px 40px -24px rgba(0,0,0,.3);
+  --drkm: 0; color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #0b0b0b; --surface: #1a1a1a; --raised: #2a2a2a; --sunk: #141414; --hair: rgba(255,255,255,.07);
+  --ink: #ededed; --muted: #8a8a8a; --faint: #4a4a4a;
+  --k-design: #34c6a8; --k-content: #a68af0; --tie: #8d8d8d; --tie-edge: #5c5c5c; --tie-shine: rgba(255,255,255,.3);
+  --shadow: 0 18px 40px -20px rgba(0,0,0,.9); --drkm: 1; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --page: #0b0b0b; --surface: #1a1a1a; --raised: #2a2a2a; --sunk: #141414; --hair: rgba(255,255,255,.07);
+  --ink: #ededed; --muted: #8a8a8a; --faint: #4a4a4a;
+  --k-design: #34c6a8; --k-content: #a68af0; --tie: #8d8d8d; --tie-edge: #5c5c5c; --tie-shine: rgba(255,255,255,.3);
+  --shadow: 0 18px 40px -20px rgba(0,0,0,.9); --drkm: 1; color-scheme: dark; }
+
+* { box-sizing: border-box; letter-spacing: 0; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--text)/var(--text-lh) "Areal", "Helvetica Neue", Helvetica, Arial, sans-serif; font-variation-settings: "DRKM" var(--drkm); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; transition: background-color .3s, color .3s; }
+h1, h2, h3, p { margin: 0; font: inherit; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* the three type masters */
+.t-note { font-size: var(--note); line-height: var(--note-lh); color: var(--muted); }
+.t-text { font-size: var(--text); line-height: var(--text-lh); }
+.t-figure { font-size: var(--figure); line-height: var(--figure-lh); }
+.muted { color: var(--muted); }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* ============================================================ masters */
+/* Dot: a status light. */
+.m-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.m-dot.ok { background: var(--ok); } .m-dot.err { background: var(--err); }
+.m-dot.busy { background: var(--busy); animation: throb 1s ease-in-out infinite; }
+.m-dot.ping { animation: ping 1s ease-out 2; }
+@keyframes throb { 50% { opacity: .35; } }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 var(--ok); } 100% { box-shadow: 0 0 0 10px transparent; } }
+/* Ring: progress, or a whole ring in a state colour. */
+.m-ring { --p: 1; --c: var(--ok); --s: 44px; --w: 5px; width: var(--s); height: var(--s); border-radius: 50%; flex: none; background: conic-gradient(var(--c) calc(var(--p) * 1turn), var(--raised) 0); -webkit-mask: radial-gradient(circle, transparent calc(var(--s) / 2 - var(--w)), #000 calc(var(--s) / 2 - var(--w) + .5px)); mask: radial-gradient(circle, transparent calc(var(--s) / 2 - var(--w)), #000 calc(var(--s) / 2 - var(--w) + .5px)); }
+.m-ring.spin { --p: .7; animation: spin 1.1s linear infinite; }
+.m-ring.sm { --s: 20px; --w: 3px; }
+@keyframes spin { to { transform: rotate(1turn); } }
+/* Button: one height, two looks. */
+.m-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--gap); height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--raised); cursor: pointer; white-space: nowrap; transition: background-color .15s, transform .15s; }
+.m-btn:hover { background: color-mix(in srgb, var(--raised) 88%, var(--ink)); }
+.m-btn:active { transform: scale(.97); }
+.m-btn.quiet { background: transparent; color: var(--muted); }
+.m-btn.quiet:hover { background: var(--surface); color: var(--ink); }
+.m-btns { display: flex; flex-wrap: wrap; gap: var(--gap); }
+/* Round: a 40px circle button (close, account). */
+.m-round { width: 40px; height: 40px; border-radius: 50%; border: 0; padding: 0; background: var(--surface); display: grid; place-items: center; flex: none; cursor: pointer; color: var(--muted); }
+.m-round:hover { background: var(--raised); color: var(--ink); }
+.m-round svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+/* Tabs: a pill of choices with one sliding highlight. */
+.m-tabs { position: relative; display: inline-flex; max-width: 100%; padding: 4px; gap: 2px; background: var(--surface); border-radius: 999px; overflow-x: auto; scrollbar-width: none; }
+.m-tabs::-webkit-scrollbar { display: none; }
+.m-tabs button { position: relative; z-index: 1; height: 32px; padding: 0 14px; border: 0; background: none; border-radius: 999px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: color .2s; }
+.m-tabs button[aria-pressed="true"] { color: var(--ink); }
+.m-tabs .slide { position: absolute; top: 4px; left: 0; height: 32px; border-radius: 999px; background: var(--raised); transition: transform .35s var(--spring), width .35s var(--spring); }
+/* Widget: the grey card everything sits in. Label top left, icon top right. */
+.m-widget { position: relative; background: var(--surface); border-radius: var(--r-widget); padding: 14px var(--pad) 16px; min-width: 0; }
+.m-widget.click { cursor: pointer; transition: background-color .15s, transform .25s var(--spring); }
+.m-widget.click:hover { background: var(--raised); }
+.m-widget.click:active { transform: scale(.985); }
+.m-widget > .icon { position: absolute; right: 16px; top: 14px; color: var(--muted); }
+.m-widget > .icon svg, .m-node .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.m-widget.alert { background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
+/* Stat: a widget that shows one figure. */
+.m-stat .t-figure { margin-top: 28px; }
+.m-stat .t-note:last-child { margin-top: 4px; }
+/* Prop: a row like a design tool's property panel (text, choice, slider, switch). */
+.m-props { display: grid; gap: 6px; }
+.m-prop { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 var(--pad); background: var(--surface); border-radius: var(--r-row); overflow: hidden; }
+.m-prop > * { position: relative; z-index: 1; }
+.m-prop > .k { color: var(--muted); white-space: nowrap; }
+.m-prop > .v { margin-left: auto; text-align: right; white-space: nowrap; }
+.m-prop.choice > .v { display: inline-flex; align-items: center; }
+.m-prop input.v { flex: 1; border: 0; outline: 0; background: none; padding: 0; min-width: 0; }
+.m-prop input.v::placeholder { color: var(--faint); }
+.m-prop.choice { cursor: pointer; }
+.m-prop.choice:hover { background: var(--raised); }
+.updown { display: inline-flex; flex-direction: column; gap: 2px; margin-left: 10px; vertical-align: middle; }
+.updown i { width: 0; height: 0; border: 4px solid transparent; }
+.updown i:first-child { border-bottom: 5px solid var(--muted); border-top: 0; }
+.updown i:last-child { border-top: 5px solid var(--muted); border-bottom: 0; }
+.m-prop.slider { cursor: ew-resize; }
+.m-prop.slider .fill { position: absolute; z-index: 0; left: 0; top: 0; bottom: 0; background: var(--raised); border-radius: var(--r-row); transition: width .35s var(--spring); }
+.m-prop.slider .fill::after { content: ""; position: absolute; right: 14px; top: 50%; width: 2px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--muted); }
+.m-prop.slider .ticks { position: absolute; z-index: 0; left: 0; right: 0; top: 50%; display: flex; justify-content: space-evenly; padding: 0 80px 0 45%; }
+.m-prop.slider .ticks i { width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--faint); }
+.m-switch { width: 46px; height: 28px; border-radius: 999px; background: var(--raised); position: relative; border: 0; padding: 0; cursor: pointer; margin-left: auto; transition: background-color .2s; flex: none; }
+.m-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .3s var(--spring); }
+.m-switch[aria-pressed="true"] { background: var(--ok); }
+.m-switch[aria-pressed="true"]::after { transform: translateX(18px); }
+/* Row: one line of a list, with a note under it and a note at the end. */
+.m-rows { display: grid; }
+.m-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair); }
+.m-row:first-child { border-top: 0; padding-top: 0; }
+.m-row:last-child { padding-bottom: 0; }
+.m-row .t { flex: 1; min-width: 0; }
+.m-row .t .t-note { display: block; }
+/* Site: a widget for one connection, with a little picture of its cable. */
+.m-site { display: grid; grid-template-columns: minmax(0,1fr) 92px; gap: 14px; padding: 12px 12px 12px var(--pad); }
+.m-site .meta { display: flex; flex-direction: column; min-width: 0; }
+.m-site .meta .t-text { margin-top: 4px; }
+.m-site .foot { margin-top: auto; padding-top: 14px; display: flex; align-items: center; gap: var(--gap); }
+.m-thumb { height: 92px; border-radius: var(--r-thumb); background: var(--sunk); position: relative; overflow: hidden; }
+.m-thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Node: a card on the canvas. */
+.m-node { position: absolute; width: 250px; padding: 14px var(--pad) 16px; background: var(--surface); border-radius: var(--r-widget); cursor: pointer; z-index: 1; transition: background-color .15s; animation: rise .5s var(--spring) both; }
+.m-node:hover { background: var(--raised); }
+.m-node .top { display: flex; align-items: center; gap: var(--gap); }
+.m-node .top .icon { margin-left: auto; color: var(--muted); }
+.m-node .t-text { margin: 4px 0 14px; }
+.m-node .kv { display: flex; justify-content: space-between; gap: 10px; }
+.m-node .kv b { font-weight: 400; color: var(--ink); }
+.m-port { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--page); box-shadow: inset 0 0 0 2px var(--ink); }
+.m-port.out { right: -6px; } .m-port.in { left: -6px; }
+.m-node.fr .m-port.out { box-shadow: inset 0 0 0 2px var(--k-design); }
+.m-node.rp .m-port.out { box-shadow: inset 0 0 0 2px var(--k-content); }
+.m-node.err-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--err) 55%, transparent); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.m-progress { height: 4px; border-radius: 4px; background: var(--raised); overflow: hidden; margin-top: 12px; }
+.m-progress i { display: block; height: 100%; width: 40%; border-radius: 4px; background: var(--busy); animation: slide 1.3s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap); }
+.span2 { grid-column: 1 / -1; }
+.stack { display: grid; gap: var(--gap); }
+.matrix { display: grid; grid-template-columns: repeat(16, 1fr); gap: 5px; margin-top: 14px; }
+.matrix i { aspect-ratio: 1; border-radius: 50%; background: var(--raised); }
+.matrix i.ok { background: var(--ok); } .matrix i.soft { background: color-mix(in srgb, var(--ok) 40%, var(--raised)); }
+.matrix i.err { background: var(--err); } .matrix i.now { background: none; box-shadow: inset 0 0 0 1.5px var(--ok); }
+
+/* Cables (from cables.js: springy, tie-able). */
+svg.cables { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.casing { fill: none; stroke: var(--page); stroke-width: 6; stroke-linecap: round; }
+.core { fill: none; stroke-width: 2.5; stroke-linecap: round; transition: stroke .4s; }
+.core.k-design { stroke: var(--k-design); } .core.k-content { stroke: var(--k-content); }
+.core.idle { stroke: var(--faint); stroke-dasharray: 2 5; } .core.err { stroke: var(--err); }
+.runner-dot { fill: var(--ok); stroke: var(--page); stroke-width: 2; }
+.runner-dot.busy { fill: var(--busy); }
+.tie-body { fill: var(--tie); stroke: var(--tie-edge); stroke-width: 1; }
+.tie-shine { stroke: var(--tie-shine); stroke-width: 1; }
+.tie.hot .tie-body { fill: var(--ink); stroke: var(--ink); }
+.cut-line { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.cut-mark { fill: var(--ink); }
+.map.cutting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.map.over-tie { cursor: grab; }
+.cut-hint { position: absolute; z-index: 3; pointer-events: none; transform: translate(14px, 10px); background: var(--surface); border-radius: 999px; padding: 4px 12px; white-space: nowrap; font-size: var(--note); line-height: var(--note-lh); }
+
+/* ============================================================ the bar (island) */
+.island { position: absolute; z-index: 20; top: 16px; left: 50%; transform: translateX(-50%); width: 320px; height: 52px; background: color-mix(in srgb, var(--page) 88%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); border-radius: 26px; box-shadow: 0 0 0 1px var(--hair), var(--shadow); overflow: hidden; transition: width .6s var(--spring), height .6s var(--spring), border-radius .5s var(--ease); }
+.island.open { border-radius: var(--r-bar); }
+.inner { position: absolute; top: 0; left: 50%; transform: translateX(-50%); transition: opacity .28s var(--ease), filter .32s var(--ease), transform .45s var(--spring); }
+.inner.enter { opacity: 0; filter: blur(8px); transform: translateX(-50%) translateY(-6px) scale(.97); }
+.inner.leave { opacity: 0; filter: blur(8px); transform: translateX(-50%) scale(.98); transition-duration: .16s; pointer-events: none; }
+.inner.scroll { overflow-y: auto; scrollbar-width: none; }
+.inner.scroll::-webkit-scrollbar { display: none; }
+.pill { display: flex; align-items: center; gap: 4px; height: 52px; padding: 6px; cursor: pointer; position: relative; }
+.pill .lead { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface); }
+.pill .lead svg { width: 22px; height: 22px; fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+.pill .say { display: flex; align-items: center; gap: var(--gap); min-width: 0; flex: 1; white-space: nowrap; padding: 0 8px 0 10px; }
+.pill .say > span { overflow: hidden; text-overflow: ellipsis; }
+.pill .chip { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--surface); white-space: nowrap; flex: none; }
+.pill .track { position: absolute; left: 26px; right: 26px; bottom: 3px; height: 2px; border-radius: 2px; overflow: hidden; }
+.pill .track i { display: block; height: 100%; width: 30%; border-radius: 2px; background: var(--busy); animation: slide 1.4s ease-in-out infinite; }
+.gcell .say { flex: 0 1 auto; } .mcell .say { flex: none; }
+.measure .say { flex: none !important; } .measure .say > span { overflow: visible !important; }
+.chev { width: 7px; height: 7px; border-left: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); flex: none; margin-left: 4px; }
+.v { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--gap); padding: var(--gap); }
+.vhead { display: flex; align-items: center; gap: 6px; }
+.back { display: inline-flex; align-items: center; gap: var(--gap); height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: 999px; background: var(--surface); cursor: pointer; white-space: nowrap; min-width: 0; margin-right: auto; }
+.back:hover { background: var(--raised); }
+.search { flex: 1; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; background: var(--surface); border-radius: 999px; min-width: 0; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0; }
+.search input::placeholder { color: var(--muted); }
+.search svg { width: 16px; height: 16px; stroke: var(--muted); fill: none; stroke-width: 1.5; flex: none; }
+.body { display: grid; gap: var(--gap); transition: opacity .2s var(--ease); }
+.body.fade { opacity: 0; }
+.title { display: flex; align-items: center; gap: 10px; padding: 8px 10px 0; }
+
+/* ============================================================ mock-up page */
+.page { max-width: 1340px; margin: 0 auto; padding: 32px 24px 64px; display: grid; gap: 32px; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.lede { max-width: 700px; color: var(--muted); margin-top: 10px; }
+.lede b { font-weight: 400; color: var(--ink); }
+.frames { display: grid; grid-template-columns: minmax(0,1fr) 404px; gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .frames { grid-template-columns: minmax(0,1fr); } .phone-col { justify-self: center; } }
+.frame-label { margin: 0 0 10px 6px; }
+.desk-wrap { width: 100%; aspect-ratio: 1200 / 780; position: relative; border-radius: var(--r-bar); overflow: hidden; background: var(--page); box-shadow: 0 0 0 1px var(--hair), var(--shadow); }
+.desk { position: absolute; left: 0; top: 0; width: 1200px; height: 780px; transform-origin: 0 0; }
+.phone-col { width: 404px; max-width: 100%; }
+.phone { position: relative; width: min(390px, calc(100% - 14px)); height: 800px; border-radius: 48px; overflow: hidden; background: var(--page); box-shadow: 0 0 0 1px var(--hair), 0 0 0 7px var(--surface), var(--shadow); margin: 7px auto; }
+@media (max-width: 480px) { .page { padding: 20px 16px 48px; } }
+.screen { position: absolute; inset: 0; overflow: hidden; background: var(--page); }
+.phone-screen { overflow-y: auto; scrollbar-width: none; }
+.phone-screen::-webkit-scrollbar { display: none; }
+.stage { position: absolute; left: 50%; top: calc(50% + 34px); transform: translate(-50%, -50%); transition: opacity .3s var(--ease); }
+.stage.swap { opacity: 0; }
+.phone-screen .stage { position: relative; left: auto; top: auto; transform: none; padding: 80px 14px 40px; }
+.col-title { position: absolute; top: -30px; }
+.flow { display: flex; align-items: center; }
+.flow .m-node { position: relative; width: 186px; flex: none; cursor: default; }
+.flow .m-node:hover { background: var(--surface); }
+.wire { position: relative; width: 34px; height: 2px; border-radius: 2px; background: var(--ink); flex: none; z-index: 2; }
+.wire.idle { background: repeating-linear-gradient(90deg, var(--faint) 0 3px, transparent 3px 7px); }
+.wire.busy { background: repeating-linear-gradient(90deg, var(--busy) 0 5px, transparent 5px 9px); background-size: 9px 2px; animation: mx .5s linear infinite; }
+@keyframes mx { to { background-position: 9px 0; } }
+.wire i { position: absolute; top: -2px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: run 1.8s ease-in-out infinite; }
+@keyframes run { to { left: calc(100% - 6px); } }
+.phone-screen .flow { flex-direction: column; align-items: stretch; }
+.phone-screen .flow .m-node, .phone-screen .m-node { position: relative; width: auto; }
+.phone-screen .wire { width: 2px; height: 22px; margin: 0 auto; }
+.phone-screen .wire.idle { background: repeating-linear-gradient(180deg, var(--faint) 0 3px, transparent 3px 7px); }
+.phone-screen .wire.busy { background: repeating-linear-gradient(180deg, var(--busy) 0 5px, transparent 5px 9px); background-size: 2px 9px; animation: my .5s linear infinite; }
+@keyframes my { to { background-position: 0 9px; } }
+.phone-screen .wire i, .phone-screen .m-port { display: none; }
+.pair { display: grid; margin-bottom: 14px; }
+.vc { justify-self: center; width: 2.5px; height: 22px; border-radius: 2px; background: var(--k-design); }
+.vc.err { background: var(--err); } .vc.busy { background: repeating-linear-gradient(180deg, var(--busy) 0 5px, transparent 5px 9px); }
+.merge { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap); }
+.merge-c { height: 30px; position: relative; }
+.merge-c svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.merge-c path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+
+.section { display: grid; gap: 14px; }
+.masters { align-items: start; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.mcell { background: var(--sunk); border-radius: var(--r-bar); padding: 14px; display: grid; gap: 12px; align-content: start; box-shadow: inset 0 0 0 1px var(--hair); }
+.mcell > header { display: flex; justify-content: space-between; gap: 10px; padding: 0 4px; }
+.mcell .demo { background: var(--page); border-radius: var(--r-widget); padding: 12px; display: grid; gap: var(--gap); }
+.mcell .demo .island { position: relative; top: auto; left: auto; transform: none; width: auto; max-width: 100%; transition: none; }
+.mcell .demo .island .inner { position: relative; left: auto; transform: none; }
+.mcell .demo .m-node { position: relative; width: auto; animation: none; }
+.typescale { display: grid; gap: 14px; }
+.typescale > div { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 16px; align-items: baseline; padding-top: 14px; border-top: 1px solid var(--hair); }
+.typescale > div:first-child { border-top: 0; padding-top: 0; }
+.gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.gcell { background: var(--surface); border-radius: var(--r-bar); padding: 14px; display: grid; gap: 12px; }
+.gcell .gbox { height: 84px; display: grid; place-items: center; background: var(--page); border-radius: var(--r-widget); padding: 0 12px; }
+.gcell .island { position: relative; top: auto; left: auto; transform: none; width: auto; max-width: 100%; transition: none; }
+.gcell .inner { position: relative; left: auto; transform: none; }
+.gcell p { padding: 0 6px 4px; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+/* ============================================================ blocks (v3) */
+:root { --k-deploy: #4f7df0; --k-data: #e0629a; --k-domain: #9a9a9a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --k-deploy: #7b9cff; --k-data: #f07fb0; --k-domain: #7a7a7a; } }
+:root[data-theme="dark"] { --k-deploy: #7b9cff; --k-data: #f07fb0; --k-domain: #7a7a7a; }
+.island { transition: width .6s var(--spring), height .6s var(--spring), border-radius .5s var(--ease), top .7s var(--spring); }
+.core.k-deploy { stroke: var(--k-deploy); } .core.k-data { stroke: var(--k-data); } .core.k-domain { stroke: var(--k-domain); }
+.blk { position: absolute; width: 210px; padding: 14px 16px 16px; background: var(--surface); border-radius: var(--r-widget); z-index: 1; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; transition: background-color .15s, opacity .2s, box-shadow .2s, transform .25s var(--spring); animation: rise .5s var(--spring) both; }
+.blk:hover { background: var(--raised); }
+.blk.moving { cursor: grabbing; transition: none; z-index: 5; box-shadow: var(--shadow); }
+.blk.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.blk .top { display: flex; align-items: center; gap: var(--gap); }
+.blk .top .icon { margin-left: auto; color: var(--muted); }
+.blk .top .icon svg, .tile .icon svg, .typebtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.blk .t-text { margin: 4px 0 2px; }
+.blk .steps { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.blk .steps .t-note { margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.blk.err-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--err) 55%, transparent); }
+.blk.empty { background: transparent; box-shadow: inset 0 0 0 1.5px var(--raised); cursor: default; }
+.blk.empty:hover { background: transparent; }
+.blk.empty .types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.typebtn { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: var(--surface); color: var(--ink); cursor: pointer; transition: background-color .15s, transform .2s var(--spring); }
+.typebtn:hover { background: var(--raised); transform: scale(1.08); }
+button.m-port { border: 0; padding: 0; cursor: crosshair; z-index: 2; transition: transform .2s var(--spring), background-color .15s; }
+button.m-port:hover { transform: scale(1.35); background: var(--ink); }
+.m-port.k-design { box-shadow: inset 0 0 0 2px var(--k-design); } .m-port.k-content { box-shadow: inset 0 0 0 2px var(--k-content); }
+.m-port.k-deploy { box-shadow: inset 0 0 0 2px var(--k-deploy); } .m-port.k-data { box-shadow: inset 0 0 0 2px var(--k-data); } .m-port.k-domain { box-shadow: inset 0 0 0 2px var(--k-domain); }
+.linking .blk { opacity: .3; }
+.linking .blk.from, .linking .blk.target { opacity: 1; }
+.linking .blk.target { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.linking .blk.target.over { background: var(--raised); transform: scale(1.03); }
+svg.dragline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 4; }
+svg.dragline path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 5; stroke-linecap: round; }
+svg.dragline circle { fill: var(--ink); }
+.hint { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 3; pointer-events: none; }
+.tiles { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap); }
+.tile { text-align: left; border: 0; background: var(--surface); border-radius: var(--r-widget); padding: 14px var(--pad) 16px; cursor: pointer; display: grid; gap: 2px; transition: background-color .15s, transform .2s var(--spring); }
+.tile:hover { background: var(--raised); }
+.tile:active { transform: scale(.98); }
+.tile .icon { color: var(--muted); margin-bottom: 22px; }
+.tile[disabled] { opacity: .35; cursor: default; }
+.pick { display: flex; align-items: center; gap: 12px; padding: 0 var(--pad); min-height: 48px; border: 0; width: 100%; text-align: left; background: var(--surface); border-radius: var(--r-row); cursor: pointer; }
+.pick:hover { background: var(--raised); }
+.pick .t-note { margin-left: auto; white-space: nowrap; }
+.path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.path i { width: 14px; height: 2.5px; border-radius: 2px; flex: none; }
+/* first visit: the bar sits in the middle and is the sign-in */
+.island.center { top: calc(50% - 150px); }
+.phone .island.center { top: calc(50% - 170px); }
+.screen.out .stage { opacity: 0; pointer-events: none; }
+.signin { display: grid; gap: var(--gap); padding: var(--gap); }
+.signin .hero { padding: 22px var(--pad) 20px; }
+.signin .hero .lead { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--page); margin-bottom: 26px; }
+.signin .hero .lead svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+.m-btn.wide { width: 100%; height: 48px; }
+.m-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.phone-screen .chain { display: grid; margin-bottom: 18px; }
+.phone-screen .blk { position: relative; width: auto; left: auto !important; top: auto !important; cursor: pointer; }
+.phone-screen .blk .m-port { display: none; }
+.phone-screen .vc { justify-self: center; width: 2.5px; height: 20px; border-radius: 2px; }
+.phone-screen .twin { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1 class="t-figure">Bridge</h1>
+      <p class="lede"><b>Connect your sites, code and hosting, and keep them in sync.</b> The canvas is made of blocks: a Framer site, a GitHub repository, GitHub Pages, Vercel, a domain, Supabase. Drag from a block's dot to another block to connect them. While you drag, only the blocks that can connect stay lit. Drop on empty space for a new block, then choose what it is. Click a block and the bar opens with everything about it. Drag a block to move it, and drag across two cables to tie them.</p>
+    </div>
+    <div class="m-btns">
+      <div class="m-tabs" id="signed"><button data-v="out">First visit</button><button data-v="in" aria-pressed="true">Signed in</button></div>
+      <div class="m-tabs" id="scenario"><button data-s="sync" aria-pressed="true">All in sync</button><button data-s="busy">Syncing</button><button data-s="err">Failing</button></div>
+      <div class="m-tabs" id="theme"><button data-t="light">Light</button><button data-t="dark">Dark</button><button data-t="auto" aria-pressed="true">Auto</button></div>
+      <button class="m-btn" id="tour">Play the tour</button>
+      <button class="m-btn quiet" id="reset">Reset</button>
+    </div>
+  </header>
+
+  <div class="frames">
+    <div style="min-width:0"><p class="t-note frame-label">Desktop</p><div class="desk-wrap" id="desk-wrap"><div class="desk" id="desk"></div></div></div>
+    <div class="phone-col"><p class="t-note frame-label">Phone</p><div class="phone" id="phone"></div></div>
+  </div>
+
+  <section class="section"><p class="t-note" style="padding-left:6px">The bar at rest</p><div class="gal" id="gallery"></div></section>
+
+  <section class="section">
+    <div style="padding-left:6px"><h2 class="t-figure">Blocks</h2><p class="lede">Six kinds. Each says what it can connect to, so a drag can only make connections that work.</p></div>
+    <div class="masters" id="kinds"></div>
+  </section>
+
+  <section class="section">
+    <div style="padding-left:6px"><h2 class="t-figure">Masters</h2><p class="lede">Every screen is built from these and nothing else. Change a master and every place that uses it changes.</p></div>
+    <div class="masters" id="masters"></div>
+  </section>
+</div>
+
+<script type="module">
+import { createCables } from "./cables.js";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+// ============================================================ icons
+const I = {
+  mark: '<svg viewBox="0 0 24 24"><path d="M3 15.5c4.5 0 4.5-7 9-7s4.5 7 9 7"/><circle cx="3" cy="15.5" r="1.7" fill="var(--ok)" stroke="none"/><circle cx="21" cy="15.5" r="1.7" fill="var(--ink)" stroke="none"/></svg>',
+  x: '<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1 1 11"/></svg>',
+  search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14.5 14.5"/></svg>',
+  clock: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg>',
+  globe: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.5 3 2.5 12 0 15M10 2.5c-2.5 3-2.5 12 0 15"/></svg>',
+  pages: '<svg viewBox="0 0 20 20"><rect x="4" y="3" width="11" height="14" rx="2.5"/><path d="M7.5 7h4M7.5 10h4"/></svg>',
+  framer: '<svg viewBox="0 0 20 20"><path d="M5 2.5h10v5H10L5 2.5Z"/><path d="M5 7.5h5l5 5H5v-5Z"/><path d="M5 12.5h5v5l-5-5Z"/></svg>',
+  repo: '<svg viewBox="0 0 20 20"><path d="M5 3.5h9.5v13H5.5A1.5 1.5 0 0 1 4 15V4.5a1 1 0 0 1 1-1Z"/><path d="M4 14.5h10.5"/></svg>',
+  vercel: '<svg viewBox="0 0 20 20"><path d="M10 3.5 17 16H3L10 3.5Z"/></svg>',
+  supabase: '<svg viewBox="0 0 20 20"><path d="M11 2.5 4 11.5h6l-1 6 7-9h-6l1-6Z"/></svg>',
+  domain: '<svg viewBox="0 0 20 20"><path d="M8 12l4-4"/><path d="M9.5 5.5l1-1a3.2 3.2 0 0 1 4.5 4.5l-1 1M10.5 14.5l-1 1A3.2 3.2 0 0 1 5 11l1-1"/></svg>',
+  github: '<svg viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>',
+};
+
+// ============================================================ block kinds
+// What each kind is, and what it can send its cable to. The cable's colour says what travels on it.
+const KINDS = {
+  framer:   { name: "Framer site",       icon: I.framer,   to: ["repo"],            what: "A published site. Bridge exports it into a repository whenever you publish." },
+  repo:     { name: "GitHub repository", icon: I.repo,     to: ["repo", "pages", "vercel"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
+  pages:    { name: "GitHub Pages",      icon: I.globe,    to: ["domain"],          what: "Free hosting for a public repository." },
+  vercel:   { name: "Vercel",            icon: I.vercel,   to: ["domain"],          what: "Hosting for any repository, private ones included. Deploys after every sync." },
+  domain:   { name: "Domain",            icon: I.domain,   to: [],                  what: "Your own address. Bridge checks its DNS and turns on HTTPS." },
+  supabase: { name: "Supabase",          icon: I.supabase, to: ["vercel", "repo"],  what: "A database. Bridge gives the host its address and key, or copies tables into a repository." },
+};
+const cableKind = (from, to) => (from.type === "framer" ? "design" : from.type === "supabase" ? "data" : from.type === "repo" && to.type === "repo" ? "content" : to.type === "domain" ? "domain" : "deploy");
+const portKind = (type) => ({ framer: "design", repo: "deploy", pages: "domain", vercel: "domain", supabase: "data" })[type] || "";
+const canLink = (a, b) => a && b && a !== b && a.type && b.type && (KINDS[a.type].to.includes(b.type)) && !world.links.some(([f, t]) => f === a.id && t === b.id);
+const allowedFrom = (a) => (a ? KINDS[a.type].to : Object.keys(KINDS));
+
+// ============================================================ masters
+const M = {
+  dot: (st = "") => `<i class="m-dot ${st}"></i>`,
+  ring: (o = {}) => `<span class="m-ring${o.spin ? " spin" : ""}${o.sm ? " sm" : ""}" style="${o.c ? `--c:var(--${o.c});` : ""}${o.p != null ? `--p:${o.p}` : ""}"></span>`,
+  btn: (label, go, o = {}) => `<button class="m-btn${o.quiet ? " quiet" : ""}${o.wide ? " wide" : ""}" ${go ? `data-go="${go}"` : ""} ${o.attr || ""}>${label}</button>`,
+  btns: (...b) => `<div class="m-btns">${b.join("")}</div>`,
+  round: (svg, attr) => `<button class="m-round" ${attr}>${svg}</button>`,
+  tabs: (id, items, on, key = "tab") => `<div class="m-tabs" id="${id}">${items.map(([k, t]) => `<button data-${key}="${k}" aria-pressed="${on === k}">${t}</button>`).join("")}</div>`,
+  widget: (label, body, o = {}) => `<div class="m-widget${o.click ? " click" : ""}${o.cls ? " " + o.cls : ""}" ${o.go ? `data-go="${o.go}"` : ""}>${label ? `<p class="t-note">${label}</p>` : ""}${o.icon ? `<span class="icon">${o.icon}</span>` : ""}${body}</div>`,
+  stat: (label, figure, note, o = {}) => M.widget(label, `<p class="t-figure clip">${figure}</p>${note ? `<p class="t-note clip">${note}</p>` : ""}`, { ...o, cls: `m-stat ${o.cls || ""}` }),
+  props: (...p) => `<div class="m-props">${p.join("")}</div>`,
+  prop: {
+    text: (k, v, o = {}) => `<label class="m-prop"><span class="k">${k}</span><input class="v" ${o.id ? `id="${o.id}"` : ""} ${o.type ? `type="${o.type}"` : ""} value="${esc(v || "")}" placeholder="${esc(o.ph || "")}" autocomplete="off"></label>`,
+    value: (k, v, lead = "") => `<div class="m-prop">${lead}<span class="k">${k}</span><span class="v clip">${v}</span></div>`,
+    choice: (k, v, go) => `<div class="m-prop choice" data-go="${go}"><span class="k">${k}</span><span class="v">${v}<span class="updown"><i></i><i></i></span></span></div>`,
+    slider: (k, v, pct, go) => `<div class="m-prop slider" data-go="${go}"><span class="fill" style="width:${Math.max(30, pct)}%"></span><span class="ticks">${"<i></i>".repeat(5)}</span><span class="k">${k}</span><span class="v">${v}</span></div>`,
+    toggle: (k, on, go) => `<div class="m-prop"><span class="k">${k}</span><button class="m-switch" data-go="${go}" aria-pressed="${on}" aria-label="${k}"></button></div>`,
+  },
+  rows: (items) => `<div class="m-rows">${items.map(([st, t, note, end]) => `<div class="m-row">${st != null ? M.dot(st) : ""}<div class="t">${t}${note ? `<span class="t-note">${note}</span>` : ""}</div>${end ? `<span class="t-note">${end}</span>` : ""}</div>`).join("")}</div>`,
+  thumb: (st, kind = "design") => {
+    const col = st === "err" ? "var(--err)" : `var(--k-${kind})`, d = "M16 30 C48 30 46 62 76 62";
+    return `<div class="m-thumb"><svg viewBox="0 0 92 92"><path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="30" r="5" fill="var(--sunk)" stroke="${col}" stroke-width="2"/><circle cx="76" cy="62" r="5" fill="var(--sunk)" stroke="var(--ink)" stroke-width="2"/>${st === "err" ? "" : `<circle r="3.5" fill="var(--${st === "busy" ? "busy" : "ok"})"><animateMotion dur="${st === "busy" ? 1.1 : 3}s" repeatCount="indefinite" path="${d}"/></circle>`}</svg></div>`;
+  },
+  // Block: a card on the canvas. Kind on top, name, one line about it, dots on its sides.
+  block: (b, o = {}) => {
+    if (!b.type) {
+      const types = o.allowed || Object.keys(KINDS);
+      return `<div class="blk empty" data-b="${b.id}" style="left:${b.x}px;top:${b.y}px">${o.in ? '<i class="m-port in"></i>' : ""}<div class="top t-note">New block</div><p class="t-text">Choose what this is</p><div class="types">${types.map((t) => `<button class="typebtn" data-type="${t}" title="${KINDS[t].name}" aria-label="${KINDS[t].name}">${KINDS[t].icon}</button>`).join("")}</div></div>`;
+    }
+    const k = KINDS[b.type], st = stOf(b);
+    const steps = b.type === "repo" && b.site ? M.steps(b) : "";
+    return `<div class="blk ${b.type}${st === "err" && b.type === "repo" ? " err-c" : ""}${o.sel ? " sel" : ""}" data-b="${b.id}" style="left:${b.x}px;top:${b.y}px">
+      ${hasIn(b) ? `<button class="m-port in" data-in="${b.id}" aria-label="Connect to ${esc(b.name)}"></button>` : ""}
+      <div class="top t-note">${M.dot(st)}${k.name}<span class="icon">${k.icon}</span></div>
+      <p class="t-text clip">${esc(b.name)}</p><p class="t-note clip">${subOf(b)}</p>${steps}
+      ${k.to.length ? `<button class="m-port out k-${portKind(b.type)}" data-out="${b.id}" aria-label="Connect ${esc(b.name)} to another block"></button>` : ""}</div>`;
+  },
+  steps: (b) => {
+    const st = stOf(b), step = world.step;
+    const s = st === "busy" ? [step === "Checking Framer" ? "busy" : "ok", step === "Exporting pages" ? "busy" : step === "Deploying" ? "ok" : "", step === "Deploying" ? "busy" : "", "ok"]
+      : st === "err" ? ["ok", "err", "", "ok"] : ["ok", "ok", "ok", "ok"];
+    return `<div class="steps" title="Check, export, deploy, live">${s.map(M.dot).join("")}<span class="t-note">${st === "busy" ? step : st === "err" ? "Export failed" : "Shipped " + (b.shipped || "2 h ago")}</span></div>`;
+  },
+  progress: () => '<div class="m-progress"><i></i></div>',
+};
+
+// ============================================================ data
+const OWNER = "geremyrobinson";
+const START = () => ({
+  blocks: [
+    { id: "f-issei", type: "framer", name: "issei-en.framer.website", site: "issei", x: 0, y: 0, published: "2 h ago" },
+    { id: "r-cms", type: "repo", name: "cms-content", x: 0, y: 118, note: "Copies posts/ into issei-en" },
+    { id: "f-sahko", type: "framer", name: "sahko.framer.website", site: "sahko", x: 0, y: 236, published: "Yesterday" },
+    { id: "s-sahko", type: "supabase", name: "sahko-db", x: 0, y: 344, note: "eu-north-1 · 4 tables" },
+    { id: "f-studio", type: "framer", name: "studio.framer.website", site: "studio", x: 0, y: 452, published: "12 min ago" },
+    { id: "r-issei", type: "repo", name: "issei-en", site: "issei", x: 290, y: 50 },
+    { id: "r-sahko", type: "repo", name: "sahko", site: "sahko", priv: true, x: 290, y: 236 },
+    { id: "r-studio", type: "repo", name: "studio", site: "studio", x: 290, y: 452 },
+    { id: "p-issei", type: "pages", name: "issei-en", site: "issei", x: 580, y: 62, note: `${OWNER}.github.io/issei-en` },
+    { id: "v-sahko", type: "vercel", name: "sahko", site: "sahko", x: 580, y: 280, note: "sahko.vercel.app" },
+    { id: "p-studio", type: "pages", name: "studio", site: "studio", x: 580, y: 464, note: `${OWNER}.github.io/studio` },
+    { id: "d-issei", type: "domain", name: "issei-en.com", site: "issei", x: 870, y: 62 },
+    { id: "d-sahko", type: "domain", name: "sahko.fi", site: "sahko", x: 870, y: 280, dns: "busy" },
+  ],
+  links: [["f-issei", "r-issei"], ["r-cms", "r-issei"], ["f-sahko", "r-sahko"], ["f-studio", "r-studio"], ["r-issei", "p-issei"], ["r-sahko", "v-sahko"], ["s-sahko", "v-sahko"], ["r-studio", "p-studio"], ["p-issei", "d-issei"], ["v-sahko", "d-sahko"]],
+});
+const world = { ...START(), scenario: "sync", syncing: null, startedAt: Date.now(), step: "Checking Framer", shipped: null, nextAt: Date.now() + 8 * 60e3 + 21e3, signedIn: true, seq: 0 };
+const blk = (id) => world.blocks.find((b) => b.id === id);
+const hasIn = (b) => Object.values(KINDS).some((k) => k.to.includes(b.type));
+const siteBusy = (site) => world.syncing === site || (world.scenario === "busy" && site === "sahko" && !world.shipped);
+const siteErr = (site) => world.scenario === "err" && site === "studio";
+function stOf(b) {
+  if (!b.type) return "";
+  if (b.type === "domain") return b.dns || "ok";
+  if (b.site && siteBusy(b.site) && ["framer", "repo", "vercel", "pages"].includes(b.type)) return "busy";
+  if (b.site && siteErr(b.site) && b.type === "repo") return "err";
+  return "ok";
+}
+function subOf(b) {
+  if (b.type === "framer") return `Published ${esc((b.published || "just now").toLowerCase())}`;
+  if (b.type === "repo") return `${OWNER}/${esc(b.name)}${b.priv ? " · private" : ""}${b.note ? "" : ""}`;
+  if (b.type === "domain") return b.dns === "busy" ? "Waiting for DNS" : "Serving, HTTPS on";
+  return esc(b.note || "");
+}
+const repoOf = (site) => world.blocks.find((b) => b.type === "repo" && b.site === site);
+const sites = () => [...new Set(world.blocks.filter((b) => b.site && b.type === "repo").map((b) => b.site))];
+const left = () => clock(Math.max(0, (world.nextAt - Date.now()) / 1000));
+const elapsed = () => clock((Date.now() - world.startedAt) / 1000).replace(/^0/, "");
+const busySite = () => sites().find(siteBusy);
+const errSite = () => sites().find(siteErr);
+const nameOf = (site) => world.blocks.find((b) => b.site === site && b.type === "domain")?.name || repoOf(site)?.name || site;
+const linkSt = ([f, t]) => { const a = blk(f), b = blk(t); if (b.type === "domain" && b.dns === "busy") return ""; if (a.type === "framer" && stOf(b) === "err") return "err"; if (a.site && siteBusy(a.site) && b.type !== "domain" && a.type !== "supabase") return "busy"; return "ok"; };
+const CHECKS = Array.from({ length: 47 }, (_, i) => ([5, 13, 22, 31, 40].includes(i) ? "ok" : i % 7 === 3 ? "soft" : ""));
+const mem = { "island:ties": JSON.stringify([{ tx: 1, ty: 0, members: [{ id: "f-issei>r-issei", dir: 1, off: -2.1, f: 0.72, side: 0, at: 0 }, { id: "r-cms>r-issei", dir: 1, off: 2.1, f: 0.72, side: 0, at: 0 }] }]) };
+const store = { get: (k) => mem[k], set: (k, v) => (mem[k] = v) };
+// What you could pick for a new block (from GitHub, Vercel and Supabase).
+const CATALOG = {
+  repo: ["issei-en", "sahko", "studio", "cms-content", "ledger", "portfolio-2024", "notes", "design-tokens"].map((n) => [n, `${OWNER}/${n}`]),
+  vercel: [["sahko", "sahko.vercel.app"], ["ledger-app", "ledger-app.vercel.app"], ["portfolio", "portfolio-gr.vercel.app"]],
+  supabase: [["sahko-db", "eu-north-1"], ["ledger", "us-east-1"]],
+  framer: [["portfolio.framer.website", "Used before"], ["old-site.framer.website", "Used before"]],
+  pages: [], domain: [],
+};
+
+// ============================================================ the resting bar
+function pillHtml(ui, phone, f = {}) {
+  const busy = "busy" in f ? f.busy : busySite(), err = "err" in f ? f.err : errSite(), shipped = "shipped" in f ? f.shipped : world.shipped;
+  const sel = "sel" in f ? f.sel : ui?.sel && blk(ui.sel);
+  let lead = I.mark, say, chip = "", track = "";
+  if (f.linked) { say = `${M.dot("ok ping")}<span>${f.linked}</span>`; }
+  else if (busy) { lead = M.ring({ spin: true, sm: true, c: "busy" }); say = `<span>Syncing ${esc(nameOf(busy))}</span>${phone ? "" : `<span class="muted">${esc(world.step)}</span>`}`; chip = `<span class="chip" data-el>${elapsed()}</span>`; track = '<i class="track"><i></i></i>'; }
+  else if (shipped) { say = `${M.dot("ok ping")}<span>${esc(shipped)} is live</span><span class="muted">Took 1:12</span>`; }
+  else if (err) { lead = M.ring({ sm: true, c: "err" }); say = `<span>${esc(nameOf(err))}</span><span class="muted">Export failed</span>`; chip = M.btn("Try again", "act:retry"); }
+  else if (sel && sel.type) { say = `${M.dot(stOf(sel))}<span>${esc(sel.name)}</span>${phone ? "" : `<span class="muted">${KINDS[sel.type].name}</span>`}`; }
+  else { say = `${M.dot("ok")}<span>${sites().length} sites in sync</span>`; chip = `<span class="chip" data-cd>${left()}</span>`; }
+  return `<div class="pill" data-go="pill"><span class="lead">${lead}</span><span class="say">${say}</span>${chip}${M.round('<span class="t-note" style="color:inherit">G</span>', 'data-go="account" aria-label="Account" style="margin-left:4px"')}${track}</div>`;
+}
+
+// ============================================================ one window
+function createBridge(root, { phone = false, scale = () => 1 } = {}) {
+  root.innerHTML = `<div class="screen${phone ? " phone-screen" : ""}"><div class="stage"></div></div><div class="island"></div>`;
+  const screen = $(".screen", root), stage = $(".stage", root), island = $(".island", root);
+  const ui = { view: "pill", sel: null, tab: "overview", q: "", hl: 0, pick: null, pickFrom: null, every: 15, auto: true, host: "pages", note: null };
+  const maxW = () => (phone ? Math.min(370, root.clientWidth - 20) : 540);
+  let cables = null, mapEl = null;
+
+  // ---------------- canvas
+  function deskMap() {
+    const h = Math.max(560, ...world.blocks.map((b) => b.y + 140));
+    return `<div class="map" style="position:relative;width:1080px;height:${h}px"><svg class="cables"></svg><svg class="dragline"></svg>
+      ${world.blocks.map((b) => M.block(b, { sel: b.id === ui.sel, allowed: b.allowed, in: b.pendingFrom })).join("")}</div>`;
+  }
+  function phoneMap() {
+    // Each site's chain, top to bottom. A block that feeds one of them sits beside it.
+    const order = ["framer", "repo", "vercel", "pages", "domain"];
+    const chain = (site) => {
+      const bs = order.flatMap((t) => world.blocks.filter((b) => b.site === site && b.type === t));
+      return `<div class="chain">${bs.map((b, i) => {
+        const feeders = world.blocks.filter((f) => !f.site && f.type && world.links.some(([x, y]) => x === f.id && y === b.id));
+        const cab = i ? `<i class="vc" style="background:var(--k-${cableKind(bs[i - 1], b)})${linkSt([bs[i - 1].id, b.id]) === "busy" ? ";opacity:.45" : ""}"></i>` : "";
+        return cab + (feeders.length ? `<div class="twin">${M.block(b)}${M.block(feeders[0])}</div>` : M.block(b));
+      }).join("")}</div>`;
+    };
+    const inChain = (b) => b.site || world.links.some(([f]) => f === b.id);
+    const loose = world.blocks.filter((b) => !inChain(b));
+    return `<p class="t-note" style="margin:0 6px 10px">Your blocks</p>${sites().map(chain).join("")}${loose.map((b) => `<div class="chain">${M.block(b, { allowed: b.allowed })}</div>`).join("")}
+      <button class="m-btn wide" data-add style="margin-top:4px">Add a block</button>`;
+  }
+  function drawCables() {
+    if (!mapEl) return;
+    const port = (id, side) => { const el = $(`.blk[data-b="${id}"]`, mapEl), p = el && $(side === "out" ? ".m-port.out" : ".m-port.in", el); return p ? [el.offsetLeft + p.offsetLeft + 6, el.offsetTop + p.offsetTop + 6] : null; };
+    const links = [];
+    for (const l of world.links) {
+      const a = port(l[0], "out"), b = port(l[1], "in"); if (!a || !b) continue;
+      links.push({ id: `${l[0]}>${l[1]}`, a, b, kind: cableKind(blk(l[0]), blk(l[1])), st: linkSt(l) });
+    }
+    $("svg.cables", mapEl).setAttribute("viewBox", `0 0 ${mapEl.offsetWidth} ${mapEl.offsetHeight}`);
+    cables.update(links);
+  }
+  function renderStage() {
+    if (phone) { stage.innerHTML = phoneMap(); return; }
+    const fresh = document.createElement("div"); fresh.innerHTML = deskMap();
+    const next = fresh.firstElementChild;
+    if (mapEl) {
+      // Keep the map and its springy cables; swap only the blocks.
+      $$(".blk", mapEl).forEach((n) => n.remove());
+      $$(".blk", next).forEach((n) => { n.style.animation = mapEl.dataset.seen?.includes(`|${n.dataset.b}|`) ? "none" : ""; mapEl.append(n); });
+      mapEl.style.height = next.style.height;
+    } else {
+      stage.innerHTML = ""; stage.append(next); mapEl = next;
+      cables = createCables(mapEl, $("svg.cables", mapEl), store, { scale, ignore: ".blk" });
+      cables.setStoreKey("island:ties");
+      wireMap();
+    }
+    mapEl.dataset.seen = "|" + world.blocks.map((b) => b.id).join("|") + "|";
+    requestAnimationFrame(drawCables);
+  }
+  const toMap = (e) => { const r = mapEl.getBoundingClientRect(), k = scale(); return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
+  function wireMap() {
+    let drag = null;
+    mapEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const out = e.target.closest("[data-out]"), b = e.target.closest(".blk");
+      if (e.target.closest(".typebtn")) return;
+      if (out) {
+        e.preventDefault(); e.stopPropagation();
+        const from = blk(out.dataset.out);
+        drag = { type: "link", from, start: toMap(e) };
+        mapEl.classList.add("linking");
+        $$(".blk", mapEl).forEach((n) => { n.classList.toggle("from", n.dataset.b === from.id); n.classList.toggle("target", canLink(from, blk(n.dataset.b))); });
+        mapEl.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (b && !b.classList.contains("empty")) {
+        drag = { type: "move", el: b, b: blk(b.dataset.b), p: toMap(e), x: blk(b.dataset.b).x, y: blk(b.dataset.b).y, moved: false };
+        mapEl.setPointerCapture(e.pointerId);
+      }
+    });
+    mapEl.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const p = toMap(e);
+      if (drag.type === "move") {
+        const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+        drag.moved = true; drag.el.classList.add("moving");
+        drag.b.x = Math.round(drag.x + dx); drag.b.y = Math.round(drag.y + dy);
+        drag.el.style.left = drag.b.x + "px"; drag.el.style.top = drag.b.y + "px";
+        drawCables();
+      } else {
+        const a = drag.start, dx = Math.max(40, (p.x - a.x) * .5);
+        $("svg.dragline", mapEl).innerHTML = `<path d="M${a.x} ${a.y} C${a.x + dx} ${a.y} ${p.x - dx} ${p.y} ${p.x} ${p.y}"/><circle cx="${p.x}" cy="${p.y}" r="4"/>`;
+        const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".blk.target");
+        $$(".blk.over", mapEl).forEach((n) => n !== over && n.classList.remove("over")); over?.classList.add("over");
+      }
+    });
+    const end = (e) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      if (d.type === "move") {
+        d.el.classList.remove("moving");
+        if (!d.moved) openBlock(d.b.id);
+        return;
+      }
+      mapEl.classList.remove("linking"); $("svg.dragline", mapEl).innerHTML = "";
+      $$(".blk", mapEl).forEach((n) => n.classList.remove("from", "target", "over"));
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".blk");
+      const p = toMap(e);
+      if (over && canLink(d.from, blk(over.dataset.b))) return link(d.from.id, over.dataset.b);
+      if (!over && Math.hypot(p.x - d.start.x, p.y - d.start.y) > 30) return newBlock(p.x - 20, p.y - 40, d.from);
+    };
+    mapEl.addEventListener("pointerup", end);
+    mapEl.addEventListener("pointercancel", end);
+    mapEl.addEventListener("dblclick", (e) => { if (!e.target.closest(".blk")) { const p = toMap(e); newBlock(p.x - 105, p.y - 50, null); } });
+  }
+
+  // ---------------- bar views
+  const head = (label, go = "home") => `<div class="vhead"><button class="back" data-go="${go}"><i class="chev"></i><span class="clip">${label}</span></button>${M.round(I.x, 'data-close aria-label="Close"')}</div>`;
+  function signin() {
+    return `<div class="signin">${M.widget("", `<div class="lead">${I.mark}</div><p class="t-figure">Bridge</p><p class="muted" style="margin-top:6px">Connect your sites, code and hosting, and keep them in sync.</p>`, { cls: "hero" })}
+      ${M.btn(`${I.github}Sign in with GitHub`, "signin", { wide: true })}
+      <p class="t-note" style="padding:4px 10px 6px">Bridge asks GitHub for your repositories and workflows. Your sign-in stays in this browser, and your blocks follow you to every device.</p></div>`;
+  }
+  function home() {
+    const q = ui.q.trim().toLowerCase();
+    const status = M.widget("Status", `<p class="t-figure" style="margin-top:22px">${sites().length} sites</p>
+      <p class="t-note" style="margin-top:4px">${busySite() ? `${esc(nameOf(busySite()))} is syncing` : errSite() ? `${esc(nameOf(errSite()))} needs a look` : "All in sync"} · next check in <span data-cd>${left()}</span></p>
+      <div class="matrix">${CHECKS.map((c, i) => `<i class="${errSite() && i === 46 ? "err" : c}"></i>`).join("")}<i class="now"></i></div>`, { icon: I.clock });
+    const chainOf = (site) => ["framer", "repo", "vercel", "pages", "domain"].flatMap((t) => world.blocks.filter((b) => b.site === site && b.type === t));
+    const siteRow = (site) => {
+      const r = repoOf(site), st = stOf(r), ch = chainOf(site);
+      return `<div class="m-widget click m-site" data-go="block:${r.id}"><div class="meta"><p class="t-note path">${ch.map((b, i) => `${i ? `<i style="background:var(--k-${cableKind(ch[i - 1], b)})"></i>` : ""}<span>${KINDS[b.type].name.replace("GitHub repository", "GitHub")}</span>`).join("")}</p><p class="t-text clip">${esc(nameOf(site))}</p><p class="foot t-note">${M.dot(st)}${st === "busy" ? "Syncing" : st === "err" ? "Export failed" : "Live"} · ${esc(blk(ch[0].id).published || "")}</p></div>${M.thumb(st)}</div>`;
+    };
+    const hits = q ? world.blocks.filter((b) => b.type && (b.name + KINDS[b.type].name).toLowerCase().includes(q)) : [];
+    const actions = [["Add a block", "add"], ["Sync every site now", "act:syncall"], ["Activity", "activity"], ["Dark appearance", "theme:dark"], ["Light appearance", "theme:light"], ["Sign out", "signout"]].filter(([t]) => q && t.toLowerCase().includes(q));
+    return `<div class="v">
+      <div class="vhead"><label class="search">${I.search}<input id="q" placeholder="Search blocks and actions" value="${esc(ui.q)}" autocomplete="off"></label>${M.round(I.x, 'data-close aria-label="Close"')}</div>
+      <div class="stack" id="results">${q ? hits.map((b) => `<button class="pick" data-go="block:${b.id}">${M.dot(stOf(b))}<span class="clip">${esc(b.name)}</span><span class="t-note">${KINDS[b.type].name}</span></button>`).join("") + actions.map(([t, go]) => `<button class="pick" data-go="${go}"><span>${t}</span><span class="t-note">Action</span></button>`).join("") + (!hits.length && !actions.length ? `<p class="t-note" style="padding:14px 18px">Nothing matches “${esc(ui.q)}”.</p>` : "")
+        : status + sites().map(siteRow).join("")}</div>
+      ${M.btns(M.btn("Add a block", "add"), M.btn("Sync all", "act:syncall"), M.btn("Activity", "activity", { quiet: true }))}
+    </div>`;
+  }
+  const TABS = { repo: [["overview", "Overview"], ["pipeline", "Pipeline"], ["activity", "Activity"], ["settings", "Settings"]], framer: [["overview", "Overview"], ["activity", "Activity"]], pages: [["overview", "Overview"], ["settings", "Settings"]], vercel: [["overview", "Overview"], ["settings", "Settings"]], domain: [["overview", "Overview"]], supabase: [["overview", "Overview"], ["settings", "Settings"]] };
+  function blockView() {
+    const b = blk(ui.sel), k = KINDS[b.type];
+    const tabs = TABS[b.type];
+    return `<div class="v">${head(phone ? "Home" : "All blocks")}
+      <div class="title">${M.dot(stOf(b))}<h2 class="t-figure clip" style="flex:1">${esc(b.name)}</h2><span class="t-note">${k.name}</span></div>
+      ${tabs.length > 1 ? `<div>${M.tabs("tabs", tabs, ui.tab)}</div>` : ""}<div class="body" id="body">${tabBody(b)}</div></div>`;
+  }
+  const linksOf = (b) => world.links.filter(([f, t]) => f === b.id || t === b.id).map(([f, t]) => (f === b.id ? ["to", blk(t)] : ["from", blk(f)]));
+  function connections(b) {
+    const ls = linksOf(b);
+    if (!ls.length) return "";
+    return M.widget("Connected", `<div style="margin-top:10px">${M.rows(ls.map(([dir, o]) => [stOf(o), `<span class="clip">${esc(o.name)}</span>`, `${dir === "to" ? "Sends to" : "Gets from"} · ${KINDS[o.type].name}`]))}</div>`);
+  }
+  function tabBody(b) {
+    const st = stOf(b), site = b.site;
+    const connect = KINDS[b.type].to.length ? M.btn("Connect to…", "connectto") : "";
+    if (b.type === "repo") {
+      if (ui.tab === "pipeline") {
+        const busy = st === "busy", err = st === "err", step = world.step;
+        const rows = [
+          [busy && step === "Checking Framer" ? "busy" : "ok", "Framer site", busy && step === "Checking Framer" ? "Checking for a new publish" : `Watching · next check in <span data-cd>${left()}</span>`],
+          [busy && step === "Checking Framer" ? "busy" : "ok", "New publish?", busy || err ? "Yes, build changed" : "No change since 10:41"],
+          [err ? "err" : busy && step === "Exporting pages" ? "busy" : busy ? "" : "ok", "Export", err ? "Stopped at /work. The live site is unchanged." : busy && step === "Exporting pages" ? `Exporting · <span data-el>${elapsed()}</span>` : busy ? "Waiting" : "Done · 14 pages · took 0:48"],
+          [busy && step === "Deploying" ? "busy" : busy || err ? "" : "ok", "Deploy", busy && step === "Deploying" ? `Deploying · <span data-el>${elapsed()}</span>` : busy || err ? "Waiting" : "Done · took 0:21"],
+          ["ok", "Live site", err ? "Last good version" : "Serving"],
+        ];
+        return M.widget("", M.rows(rows)) + M.btns(M.btn("Sync now", "act:sync"), M.btn("Run log", "", { quiet: true }));
+      }
+      if (ui.tab === "activity") return M.widget("", M.rows([...(st === "busy" ? [["busy", "Shipping a new publish", world.step, "Now"]] : []), ...(st === "err" ? [["err", "Export failed", "Live site kept", "12:08"]] : []), ["ok", "New publish shipped", "Took 1:09", "10:41"], ["", "14 checks, no changes", "Since 07:15", "10:26"]]));
+      if (ui.tab === "settings") return M.props(M.prop.slider("Check every", `${ui.every} min`, ((ui.every - 5) / 55) * 100, "every"), M.prop.toggle("Auto-sync", ui.auto, "auto"), M.prop.text("Design project", "", { ph: "framer.com/projects/…" }), M.prop.text("API key", "", { ph: "Paste to add or replace", type: "password" })) + `<p class="t-note" style="padding:0 10px">The key is stored encrypted in the repository. Saving exports the site again.</p>` + M.btns(M.btn("Save", "act:save"), M.btn("Remove block", "remove", { quiet: true }));
+      const top = st === "err" ? M.widget("Export failed", `<div style="display:flex;gap:14px;align-items:center;margin-top:8px"><p style="flex:1">Framer changed how /work is built, so the export stopped there. Your live site still shows the last good version.</p>${M.ring({ c: "err" })}</div><div style="margin-top:14px">${M.btns(M.btn("Try again", "act:retry"), M.btn("Run log", "", { quiet: true }))}</div>`, { cls: "alert span2" })
+        : st === "busy" ? M.widget(world.step, `<div style="display:flex;gap:14px;align-items:center;margin-top:8px"><p style="flex:1">The live site stays up until the new version is ready.</p>${M.ring({ spin: true, c: "busy" })}</div><p class="t-note" style="margin-top:10px" data-el>${elapsed()}</p>`, { cls: "span2" }) : "";
+      return `<div class="grid2">${top}${site ? M.stat("Pages", 14, "212 files · 2 CMS", { icon: I.pages }) + M.stat("Next check", st === "busy" ? "–" : `<span data-cd>${left()}</span>`, "Every 15 min", { icon: I.clock }) : M.stat("Copies", "posts/", "Into issei-en/content on every push", { cls: "span2" })}</div>${connections(b)}${M.btns(...(site ? [M.btn("Sync now", "act:sync")] : []), connect, M.btn("Open on GitHub", "", { quiet: true }))}`;
+    }
+    if (b.type === "framer") {
+      if (ui.tab === "activity") return M.widget("", M.rows([["ok", "Published", "Build b4f21c", b.published], ["", "Checked", "No change", "10:26"]]));
+      return `<div class="grid2">${M.stat("Published", esc(b.published), "Build b4f21c", { icon: I.clock })}${M.stat("Pages", 14, "2 CMS collections", { icon: I.pages })}</div>${connections(b)}${M.btns(connect, M.btn("View site", "", { quiet: true }))}`;
+    }
+    if (b.type === "vercel" || b.type === "pages") {
+      if (ui.tab === "settings") return b.type === "vercel"
+        ? M.props(M.prop.value("Project", esc(b.name)), M.prop.value("Folder it deploys", "site"), M.prop.toggle("Wait for Vercel in the sync", true, "auto")) + `<p class="t-note" style="padding:0 10px">Vercel deploys after every sync. Bridge waits for it and reports the result.</p>` + M.btns(M.btn("Remove block", "remove", { quiet: true }))
+        : M.props(M.prop.value("Branch", "main"), M.prop.value("Folder", "site"), M.prop.toggle("Enforce HTTPS", true, "auto")) + M.btns(M.btn("Remove block", "remove", { quiet: true }));
+      return `${M.stat("Serving at", esc(b.note || ""), b.type === "vercel" ? "Last deploy 2 h ago · Ready" : "Last deploy 2 h ago", { icon: I.globe })}${connections(b)}${M.btns(connect, M.btn("View site", "", { quiet: true }))}`;
+    }
+    if (b.type === "domain") return `${M.stat("DNS", b.dns === "busy" ? "Waiting" : "Correct", b.dns === "busy" ? "Add a CNAME record pointing at cname.vercel-dns.com" : "HTTPS on · checked 4 min ago", { icon: I.domain })}${connections(b)}${M.btns(M.btn("Check again", ""), M.btn("Remove block", "remove", { quiet: true }))}`;
+    if (b.type === "supabase") {
+      if (ui.tab === "settings") return M.props(M.prop.toggle("Give Vercel the address and key", true, "auto"), M.prop.toggle("Copy tables into a repository", false, "auto")) + `<p class="t-note" style="padding:0 10px">Bridge saves the project's address and public key as settings on the host. The secret key is never copied.</p>`;
+      return `<div class="grid2">${M.stat("Tables", 4, "posts, authors, tags, pages", { icon: I.supabase })}${M.stat("Region", "eu-north-1", "Healthy")}</div>${connections(b)}${M.btns(connect, M.btn("Open in Supabase", "", { quiet: true }))}`;
+    }
+    return "";
+  }
+  function connectTo() {
+    const b = blk(ui.sel);
+    const targets = world.blocks.filter((o) => canLink(b, o));
+    return `<div class="v">${head(b.name, `block:${b.id}`)}
+      <p class="t-note" style="padding:4px 10px 0">Connect ${esc(b.name)} to</p>
+      <div class="stack">${targets.map((o) => `<button class="pick" data-go="link:${o.id}">${KINDS[o.type].icon.replace("<svg", '<svg width="18" height="18" fill="none" stroke="var(--muted)" stroke-width="1.4"')}<span class="clip">${esc(o.name)}</span><span class="t-note">${KINDS[o.type].name}</span></button>`).join("")}
+        <button class="pick" data-go="newfrom"><span style="width:18px;text-align:center">+</span><span>A new block</span><span class="t-note">${KINDS[b.type].to.map((t) => KINDS[t].name).join(", ")}</span></button></div></div>`;
+  }
+  // Choose what an empty block is: first the kind, then the thing itself.
+  function chooseView() {
+    const b = blk(ui.sel), from = b.pendingFrom ? blk(b.pendingFrom) : null;
+    const allowed = b.allowed || Object.keys(KINDS);
+    if (!ui.pick) return `<div class="v">${head("New block", "cancelnew")}
+      ${from ? `<p class="t-note" style="padding:4px 10px 0">What should ${esc(from.name)} connect to?</p>` : ""}
+      <div class="tiles">${Object.entries(KINDS).filter(([t]) => allowed.includes(t)).map(([t, k]) => `<button class="tile" data-kind="${t}"><span class="icon">${k.icon}</span><span>${k.name}</span><span class="t-note">${k.what}</span></button>`).join("")}</div></div>`;
+    const t = ui.pick, k = KINDS[t];
+    const q = ui.q.trim().toLowerCase();
+    const items = (t === "pages" && from ? [[from.name, `${OWNER}.github.io/${from.name}`]] : CATALOG[t]).filter(([n]) => !q || n.includes(q));
+    const typed = t === "framer" || t === "domain";
+    return `<div class="v">${head(k.name, "unpick")}
+      ${typed ? M.props(M.prop.text(t === "framer" ? "Published site" : "Domain", "", { id: "typed", ph: t === "framer" ? "yoursite.framer.website" : "www.example.com" })) + `<p class="t-note" style="padding:0 10px">${t === "framer" ? "The address visitors see, not the editor link." : "Bridge shows the DNS record to add, then checks it."}</p>${M.btns(M.btn("Add", "typed"))}`
+        : `<label class="search">${I.search}<input id="q" placeholder="Search your ${t === "repo" ? "repositories" : t === "vercel" ? "Vercel projects" : t === "supabase" ? "Supabase projects" : "repositories"}" value="${esc(ui.q)}" autocomplete="off"></label>`}
+      <div class="stack" id="results">${items.map(([n, note]) => `<button class="pick" data-go="fill:${esc(n)}">${k.icon.replace("<svg", '<svg width="18" height="18" fill="none" stroke="var(--muted)" stroke-width="1.4"')}<span class="clip">${esc(n)}</span><span class="t-note">${esc(note)}</span></button>`).join("")}
+        ${t === "repo" || t === "vercel" ? `<button class="pick" data-go="fill:new"><span style="width:18px;text-align:center">+</span><span>${t === "repo" ? "New repository" : "New Vercel project"}</span></button>` : ""}</div></div>`;
+  }
+  const activityView = () => `<div class="v">${head("Activity")}${M.widget("", M.rows([...(busySite() ? [["busy", esc(nameOf(busySite())), `Syncing · ${world.step}`, "Now"]] : []), ...(errSite() ? [["err", esc(nameOf(errSite())), "Export failed, live site kept", "12:08"]] : []),
+    ["ok", "issei-en.com", "New publish shipped", "10:41"], ["ok", "cms-content → issei-en", "3 files copied", "09:30"], ["ok", "sahko-db → Vercel", "Address and key updated", "Yesterday"], ["", "sahko.fi", "Waiting for DNS", "Yesterday"]]))}</div>`;
+  function accountView() {
+    const t = document.documentElement.dataset.theme || "auto";
+    const sw = (k) => `<span style="display:inline-flex;align-items:center;gap:12px"><i style="width:22px;height:2.5px;border-radius:2px;background:var(--k-${k})"></i>`;
+    return `<div class="v">${head("Account")}
+      ${M.widget("Signed in with GitHub", `<p class="t-figure clip" style="margin-top:22px">${OWNER}</p><p class="t-note" style="margin-top:4px">Your blocks follow you to every device.</p>`)}
+      ${M.props(M.prop.value("Appearance", M.tabs("themeseg", [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]], t, "theme-set")), M.prop.value("Vercel", "Connected"), M.prop.value("Supabase", `<span class="muted">Not connected</span>`))}
+      ${M.widget("Cables", `<div style="margin-top:12px">${M.rows([[null, sw("design") + "Design, from Framer</span>"], [null, sw("content") + "Files, between repositories</span>"], [null, sw("deploy") + "Deploys, to hosting</span>"], [null, sw("domain") + "Addresses, to a domain</span>"], [null, sw("data") + "Data, from Supabase</span>"], [null, `<span style="display:inline-flex;align-items:center;gap:12px"><i style="width:7px;height:16px;border-radius:2.5px;background:var(--tie);margin:0 7px"></i>Tie</span>`, "Drag across cables to tie them. Double-click to cut."]])}</div>`)}
+      ${M.btns(M.btn("Sign out", "signout", { quiet: true }))}</div>`;
+  }
+  function notifyView() {
+    const s = errSite() || "studio";
+    return `<div class="v">${M.widget("", `<div style="display:flex;gap:14px;align-items:center">${M.ring({ c: "err" })}<div style="min-width:0"><p class="clip">${esc(nameOf(s))}</p><p class="t-note">Export failed. The live site is unchanged.</p></div></div>`, { click: true, go: `block:${repoOf(s).id}` })}
+      ${M.btns(M.btn("Try again", "act:retry"), M.btn("Details", `block:${repoOf(s).id}`, { quiet: true }), M.btn("Dismiss", "", { quiet: true, attr: "data-close" }))}</div>`;
+  }
+
+  // ---------------- morphing
+  let cur = null;
+  const html = () => ({ pill: () => pillHtml(ui, phone, ui.note ? { linked: ui.note } : {}), signin, home, block: blockView, connectto: connectTo, choose: chooseView, activity: activityView, account: accountView, notify: notifyView })[ui.view]();
+  function fit(inner = cur) {
+    inner.style.height = ""; inner.classList.remove("scroll");
+    let w;
+    if (ui.view === "pill") { inner.style.width = "max-content"; inner.classList.add("measure"); w = Math.min(inner.offsetWidth + 1, maxW()); inner.classList.remove("measure"); }
+    else w = ui.view === "notify" || ui.view === "signin" ? Math.min(400, maxW()) : maxW();
+    inner.style.width = w + "px";
+    const h = inner.offsetHeight, maxH = phone ? 690 : 700, H = Math.min(h, maxH);
+    if (h > maxH) { inner.classList.add("scroll"); inner.style.height = H + "px"; }
+    island.style.width = w + "px"; island.style.height = H + "px";
+    island.classList.toggle("open", ui.view !== "pill");
+    island.classList.toggle("center", ui.view === "signin");
+    screen.classList.toggle("out", ui.view === "signin");
+    slides(inner);
+  }
+  function show(view, opts = {}) {
+    Object.assign(ui, opts, { view });
+    const inner = document.createElement("div");
+    inner.className = "inner enter"; inner.innerHTML = html(); island.append(inner);
+    const old = cur; cur = inner;
+    if (old) { old.classList.add("leave"); setTimeout(() => old.remove(), 220); }
+    fit(inner);
+    requestAnimationFrame(() => requestAnimationFrame(() => inner.classList.remove("enter")));
+    if ((view === "home" || view === "choose") && !opts.noFocus && !phone) setTimeout(() => $("#q, #typed", inner)?.focus({ preventScroll: true }), 80);
+  }
+  function patch() {
+    if (!cur) return;
+    if (ui.view === "home" || (ui.view === "choose" && ui.pick)) { const t = document.createElement("div"); t.innerHTML = html(); const r = $("#results", cur); if (r) r.innerHTML = $("#results", t).innerHTML; return fit(); }
+    if (ui.view === "block") { const b = $("#body", cur); if (!b) return; b.classList.add("fade"); setTimeout(() => { if (ui.view !== "block" || !b.isConnected || !blk(ui.sel)?.type) return; b.innerHTML = tabBody(blk(ui.sel)); b.classList.remove("fade"); fit(); }, 150); return; }
+    cur.innerHTML = html(); fit();
+  }
+  function slides(scope) {
+    for (const t of $$(".m-tabs", scope)) {
+      let sl = $(".slide", t); if (!sl) { sl = document.createElement("i"); sl.className = "slide"; t.prepend(sl); }
+      const on = $('button[aria-pressed="true"]', t); if (!on) { sl.style.width = 0; continue; }
+      sl.style.width = on.offsetWidth + "px"; sl.style.transform = `translateX(${on.offsetLeft}px)`;
+    }
+  }
+  function openBlock(id, tab = "overview") {
+    const b = blk(id); if (!b) return;
+    if (!b.type) { ui.sel = id; ui.pick = null; ui.q = ""; return show("choose"); }
+    ui.sel = id; ui.tab = (TABS[b.type].find(([k]) => k === tab) || TABS[b.type][0])[0];
+    show("block"); broadcast();
+  }
+  const collapse = () => { if (ui.view !== "pill" && ui.view !== "signin") { if (ui.view === "choose") dropEmpty(); const had = ui.sel; ui.sel = null; show("pill"); if (had) broadcast(); } };
+
+  // ---------------- editing blocks (shared by both windows through `world`)
+  function link(from, to) {
+    world.links.push([from, to]);
+    const a = blk(from), b = blk(to);
+    if (!b.site && a.site && b.type !== "supabase") b.site = a.site;
+    flash(`${a.name} → ${b.name}`);
+    broadcast("stage");
+  }
+  function newBlock(x, y, from) {
+    const id = `n${++world.seq}`;
+    world.blocks.push({ id, type: null, x: Math.round(x), y: Math.round(y), pendingFrom: from?.id || null, allowed: from ? allowedFrom(from) : null });
+    broadcast("stage");
+    const only = from && allowedFrom(from).length === 1 ? allowedFrom(from)[0] : null;
+    ui.sel = id; ui.pick = only; ui.q = ""; show("choose");
+  }
+  function dropEmpty() {
+    const b = blk(ui.sel);
+    if (b && !b.type) { world.blocks = world.blocks.filter((x) => x !== b); broadcast("stage"); }
+  }
+  function fill(name) {
+    const b = blk(ui.sel), t = ui.pick, from = b.pendingFrom ? blk(b.pendingFrom) : null;
+    Object.assign(b, { type: t, name: name === "new" ? (from?.name || "new-site") : name, allowed: null, published: "Just now" });
+    if (t === "pages") b.note = `${OWNER}.github.io/${b.name}`;
+    if (t === "vercel") b.note = `${b.name}.vercel.app`;
+    if (t === "supabase") b.note = "Connected";
+    if (t === "domain") b.dns = "busy";
+    if (from) { b.site = from.site; world.links.push([from.id, b.id]); }
+    delete b.pendingFrom;
+    broadcast("stage");
+    ui.pick = null;
+    flash(from ? `${from.name} → ${b.name}` : `${b.name} added`);
+  }
+  function flash(text) {
+    for (const w of wins) { w.ui.note = text; if (w.ui.view === "pill" || w === me) w.show("pill"); }
+    setTimeout(() => { for (const w of wins) { w.ui.note = null; if (w.ui.view === "pill") w.refreshPill(); } }, 2400);
+  }
+  function remove() {
+    const id = ui.sel;
+    world.blocks = world.blocks.filter((b) => b.id !== id); world.links = world.links.filter(([f, t]) => f !== id && t !== id);
+    ui.sel = null; show("pill"); broadcast("stage");
+  }
+
+  island.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-go],[data-close],[data-tab],[data-theme-set],[data-kind]");
+    if (!t) return;
+    e.stopPropagation(); e.preventDefault();
+    if (t.dataset.close !== undefined) return collapse();
+    if (t.dataset.kind) { ui.pick = t.dataset.kind; ui.q = ""; return show("choose"); }
+    if (t.dataset.tab) { ui.tab = t.dataset.tab; $$("#tabs button", cur).forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === ui.tab)); slides(cur); return patch(); }
+    if (t.dataset.themeSet) return setTheme(t.dataset.themeSet);
+    const go = t.dataset.go; if (!go) return;
+    if (go === "pill") return errSite() && !ui.sel ? openBlock(repoOf(errSite()).id) : ui.sel && blk(ui.sel)?.type ? openBlock(ui.sel) : show("home", { q: "" });
+    if (go === "signin") { world.signedIn = true; marksSigned(); return wins.forEach((w) => w.show("pill")); }
+    if (go === "signout") { world.signedIn = false; marksSigned(); return wins.forEach((w) => w.show("signin")); }
+    if (go === "home") { ui.sel = null; broadcast(); return show("home", { q: "" }); }
+    if (go.startsWith("block:")) return openBlock(go.slice(6));
+    if (go === "add") { const p = phone ? { x: 0, y: 0 } : { x: 870, y: Math.max(...world.blocks.map((b) => b.y)) + 120 }; return newBlock(p.x, p.y, null); }
+    if (go === "connectto") return show("connectto");
+    if (go.startsWith("link:")) { link(ui.sel, go.slice(5)); return openBlock(ui.sel); }
+    if (go === "newfrom") { const a = blk(ui.sel); return newBlock(a.x + 290, a.y + 20, a); }
+    if (go === "cancelnew") { dropEmpty(); ui.sel = null; return show("home", { q: "" }); }
+    if (go === "unpick") { ui.pick = null; return show("choose"); }
+    if (go.startsWith("fill:")) return fill(go.slice(5));
+    if (go === "typed") { const v = $("#typed", cur)?.value.trim(); return v ? fill(v) : $("#typed", cur)?.focus(); }
+    if (go === "remove") return remove();
+    if (["activity", "account"].includes(go)) return show(go);
+    if (go === "every") { ui.every = ui.every >= 60 ? 5 : ui.every === 5 ? 15 : ui.every + 15; return patch(); }
+    if (go === "auto") { const on = t.getAttribute("aria-pressed") !== "true"; return t.setAttribute("aria-pressed", on); }
+    if (go.startsWith("theme:")) return setTheme(go.slice(6));
+    if (go === "act:retry") return startSync(errSite() || "studio");
+    if (go.startsWith("act:")) return startSync(blk(ui.sel)?.site || "sahko");
+  });
+  island.addEventListener("input", (e) => { if (e.target.id === "q") { ui.q = e.target.value; ui.hl = 0; patch(); hl(); } });
+  island.addEventListener("keydown", (e) => {
+    if (e.target.id === "typed" && e.key === "Enter") { e.preventDefault(); $('[data-go="typed"]', cur)?.click(); }
+    if (e.target.id !== "q") return;
+    const rows = $$("#results [data-go]", cur);
+    if (e.key === "ArrowDown") { ui.hl = Math.min(rows.length - 1, ui.hl + 1); hl(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { ui.hl = Math.max(0, ui.hl - 1); hl(); e.preventDefault(); }
+    if (e.key === "Enter") rows[ui.hl]?.click();
+  });
+  const hl = () => $$("#results [data-go]", cur).forEach((r, i) => (r.style.background = ui.q && i === ui.hl ? "var(--raised)" : ""));
+  // The canvas: a type button fills an empty block; a click on a phone block opens it; empty space folds the bar.
+  screen.addEventListener("click", (e) => {
+    const tb = e.target.closest(".typebtn");
+    if (tb) { ui.sel = tb.closest(".blk").dataset.b; ui.pick = tb.dataset.type; ui.q = ""; return show("choose"); }
+    if (e.target.closest("[data-add]")) return newBlock(0, 0, null);
+    const b = e.target.closest(".blk");
+    if (b && phone) return openBlock(b.dataset.b);
+    if (!b && !e.target.closest(".m-port")) { if (ui.sel && ui.view !== "choose") { ui.sel = null; broadcast(); } collapse(); }
+  });
+
+  const me = {
+    ui, show, patch, openBlock, collapse, root, newBlock,
+    redraw() { renderStage(); },
+    refreshPill() { if (ui.view === "pill") { cur.innerHTML = html(); fit(); } },
+    refresh() { renderStage(); if (ui.view === "pill") { cur.innerHTML = html(); fit(); } else if (["block", "home", "activity"].includes(ui.view)) patch(); },
+    tick() { $$("[data-cd]", root).forEach((el) => (el.textContent = left())); $$("[data-el]", root).forEach((el) => (el.textContent = elapsed())); },
+    init() { renderStage(); show(world.signedIn ? "pill" : "signin"); },
+  };
+  return me;
+}
+
+// ============================================================ page wiring
+let deskScale = 1;
+const desk = createBridge($("#desk"), { scale: () => deskScale });
+const phoneB = createBridge($("#phone"), { phone: true });
+const wins = [desk, phoneB];
+window.bridge = { desk, phoneB, world };
+function broadcast(what) { wins.forEach((w) => (what === "stage" ? w.refresh() : w.redraw())); gallery(); }
+const refreshAll = () => broadcast("stage");
+
+let doneTimer;
+async function startSync(site) {
+  clearTimeout(doneTimer);
+  if (world.scenario === "err" && site === "studio") world.scenario = "sync";
+  world.shipped = null; world.syncing = site; world.startedAt = Date.now(); world.step = "Checking Framer";
+  wins.forEach((w) => { if (w.ui.view !== "block") w.show("pill"); }); refreshAll(); marks();
+  for (const step of ["Exporting pages", "Deploying"]) { await sleep(1700); if (world.syncing !== site) return; world.step = step; refreshAll(); }
+  await sleep(1500); if (world.syncing !== site) return;
+  world.syncing = null; world.shipped = nameOf(site); if (world.scenario === "busy") world.scenario = "sync";
+  marks(); refreshAll();
+  doneTimer = setTimeout(() => { world.shipped = null; refreshAll(); }, 2800);
+}
+function setScenario(s) {
+  world.scenario = s; world.syncing = null; world.shipped = null;
+  if (s === "busy") { world.startedAt = Date.now() - 42e3; world.step = "Exporting pages"; }
+  marks(); refreshAll();
+}
+function marks() { $$("#scenario button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === world.scenario)); slidesIn($(".top")); }
+function marksSigned() { $$("#signed button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === (world.signedIn ? "in" : "out"))); slidesIn($(".top")); }
+$("#scenario").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { stopTour(); setScenario(b.dataset.s); } });
+$("#signed").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; stopTour(); world.signedIn = b.dataset.v === "in"; marksSigned(); wins.forEach((w) => w.show(world.signedIn ? "pill" : "signin")); });
+$("#reset").addEventListener("click", () => { stopTour(); reset(); });
+function reset() { Object.assign(world, START(), { scenario: "sync", syncing: null, shipped: null, signedIn: true }); wins.forEach((w) => { w.ui.sel = null; w.show("pill"); }); marks(); marksSigned(); refreshAll(); }
+function setTheme(t) {
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("bridge-island:theme", t); } catch {}
+  $$("#theme button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === t)); slidesIn($(".top"));
+  wins.forEach((w) => { if (w.ui.view === "account") w.patch(); });
+}
+window.setTheme = setTheme;
+$("#theme").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setTheme(b.dataset.t); });
+try { const t = localStorage.getItem("bridge-island:theme"); if (t) setTheme(t); } catch {}
+function slidesIn(scope) {
+  for (const t of $$(".m-tabs", scope)) {
+    let sl = $(".slide", t); if (!sl) { sl = document.createElement("i"); sl.className = "slide"; t.prepend(sl); }
+    const on = $('button[aria-pressed="true"]', t); if (!on) continue;
+    sl.style.width = on.offsetWidth + "px"; sl.style.transform = `translateX(${on.offsetLeft}px)`;
+  }
+}
+const scaleDesk = () => { deskScale = $("#desk-wrap").clientWidth / 1200; $("#desk").style.transform = `scale(${deskScale})`; };
+new ResizeObserver(scaleDesk).observe($("#desk-wrap")); scaleDesk();
+wins.forEach((w) => w.init());
+slidesIn($(".top"));
+document.fonts?.ready.then(() => { slidesIn($(".top")); slidesIn($("#masters")); refreshAll(); });
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && world.signedIn) { e.preventDefault(); desk.show("home", { q: "" }); }
+  if (e.key === "Escape") wins.forEach((w) => w.collapse());
+});
+setInterval(() => { if (world.nextAt < Date.now()) world.nextAt = Date.now() + 15 * 60e3; wins.forEach((w) => w.tick()); $$(".gal [data-cd], #masters [data-cd]").forEach((el) => (el.textContent = left())); $$(".gal [data-el]").forEach((el) => (el.textContent = elapsed())); }, 1000);
+
+function gallery() {
+  const none = { busy: null, err: null, shipped: null, sel: null };
+  const cells = [
+    ["In sync", "How many sites, and a countdown to the next check.", none],
+    ["A block is open", "The bar names the block you're looking at.", { ...none, sel: blk("v-sahko") || { type: "vercel", name: "sahko", id: "x" } }],
+    ["Syncing", "A spinning ring, the step and a timer, with a thin line along the bottom.", { ...none, busy: "sahko" }],
+    ["Done", "A green ping for a few seconds, then back to rest.", { ...none, shipped: "sahko.fi" }],
+    ["Failing", "A red ring and one button. Click the bar for the reason.", { ...none, err: "studio" }],
+    ["Connected", "Joining two blocks confirms here, then the bar goes back to rest.", { ...none, linked: "studio → studio.design" }],
+  ];
+  $("#gallery").innerHTML = cells.map(([t, d, f]) => `<div class="gcell"><div class="gbox"><div class="island"><div class="inner">${pillHtml(null, false, f)}</div></div></div><p>${t}<span class="t-note" style="display:block">${d}</span></p></div>`).join("");
+}
+gallery();
+function kinds() {
+  $("#kinds").innerHTML = Object.entries(KINDS).map(([t, k]) => {
+    const sample = world.blocks.find((b) => b.type === t) || { id: "s", type: t, name: k.name };
+    const el = M.block({ ...sample, x: null }, {}).replace(/style="left:[^"]*"/, "");
+    return `<div class="mcell"><header><span>${k.name}</span><span class="t-note">${k.to.length ? "Connects to " + k.to.map((x) => KINDS[x].name).join(", ") : "Last in a chain"}</span></header><div class="demo"><div style="position:relative">${el.replace('class="blk', 'style="position:relative;width:auto;animation:none" class="blk')}</div><p class="t-note" style="padding:0 6px">${k.what}</p></div></div>`;
+  }).join("");
+}
+kinds();
+function masters() {
+  const cell = (name, use, demo) => `<div class="mcell"><header><span>${name}</span><span class="t-note">${use}</span></header><div class="demo">${demo}</div></div>`;
+  $("#masters").innerHTML = [
+    cell("Type", "3 sizes", `<div class="typescale">
+      <div><span class="t-note">Figure 32</span><span><span class="t-figure">08:21</span><span class="t-note" style="display:block">The one thing a widget shows: a count, a countdown, a name.</span></span></div>
+      <div><span class="t-note">Text 16</span><span>issei-en.com<span class="t-note" style="display:block">Everything you read or press.</span></span></div>
+      <div><span class="t-note">Note 13</span><span class="t-note">Labels, times and hints. What you read second.</span></div></div>`),
+    cell("Bar", "Status, always on top", `<div class="island"><div class="inner">${pillHtml(null, false, { busy: null, err: null, shipped: null, sel: null })}</div></div>`),
+    cell("Widget · Stat", "One figure", M.stat("Next check", `<span data-cd>${left()}</span>`, "Every 15 min", { icon: I.clock })),
+    cell("Tile", "Choosing a kind", `<div class="tiles"><button class="tile"><span class="icon">${I.vercel}</span><span>Vercel</span><span class="t-note">Hosting</span></button><button class="tile"><span class="icon">${I.supabase}</span><span>Supabase</span><span class="t-note">A database</span></button></div>`),
+    cell("Prop", "Settings and forms", M.props(M.prop.choice("Hosting", "GitHub Pages", ""), M.prop.slider("Check every", "15 min", 30, ""), M.prop.toggle("Auto-sync", true, ""), M.prop.text("Domain", "issei-en.com"))),
+    cell("Button · Tabs", "Doing and choosing", M.btns(M.btn("Sync now"), M.btn("View site", "", { quiet: true })) + `<div>${M.tabs("mt", [["a", "Overview"], ["b", "Pipeline"], ["c", "Settings"]], "a")}</div>`),
+    cell("Row · Pick", "Lists and search results", M.widget("", M.rows([["ok", "New publish shipped", "Took 1:09", "10:41"], ["", "14 checks, no changes", "Since 07:15", "10:26"]])) + `<button class="pick">${I.repo.replace("<svg", '<svg width="18" height="18" fill="none" stroke="var(--muted)" stroke-width="1.4"')}<span>ledger</span><span class="t-note">${OWNER}/ledger</span></button>`),
+    cell("Ring · Dot", "State", `<div style="display:flex;gap:16px;align-items:center">${M.ring({ p: 1 })}${M.ring({ spin: true, c: "busy" })}${M.ring({ c: "err" })}<span style="display:flex;gap:10px">${M.dot("ok")}${M.dot("busy")}${M.dot("err")}${M.dot()}</span></div>`),
+  ].join("");
+  slidesIn($("#masters"));
+}
+masters();
+
+// ============================================================ the tour
+let tourId = 0;
+function stopTour() { tourId++; $("#tour").textContent = "Play the tour"; }
+async function tour() {
+  const id = ++tourId; $("#tour").textContent = "Stop the tour";
+  const w = async (ms) => { await sleep(ms); if (id !== tourId) throw 0; };
+  reset(); world.signedIn = false; marksSigned(); wins.forEach((b) => b.show("signin"));
+  try {
+    await w(2200); world.signedIn = true; marksSigned(); wins.forEach((b) => b.show("pill")); await w(2000);
+    wins.forEach((b) => b.show("home", { q: "", noFocus: true })); await w(2400);
+    wins.forEach((b) => b.openBlock("r-sahko", "pipeline")); await w(2600);
+    startSync("sahko"); await w(6800);
+    setScenario("err"); wins.forEach((b) => { b.ui.sel = null; b.show("notify"); }); await w(3000);
+    wins.forEach((b) => b.openBlock("r-studio")); await w(2400);
+    startSync("studio"); await w(6400);
+    // Drop a cable from studio's GitHub Pages onto empty space, then choose Domain.
+    desk.newBlock(870, 470, world.blocks.find((b) => b.id === "p-studio")); await w(2200);
+    desk.ui.pick = "domain"; desk.show("choose"); await w(1200);
+    const inp = $("#desk #typed"); if (inp) { for (const ch of "studio.design") { inp.value += ch; await w(70); } }
+    await w(500); $('#desk .island [data-go="typed"]')?.click(); await w(3200);
+    desk.openBlock(world.blocks[world.blocks.length - 1].id); await w(3000);
+    wins.forEach((b) => { b.ui.sel = null; b.show("pill"); }); refreshAll();
+  } catch {}
+  if (id === tourId) stopTour();
+}
+$("#tour").addEventListener("click", () => ($("#tour").textContent.startsWith("Stop") ? stopTour() : tour()));
+</script>
+</body>
+</html>
