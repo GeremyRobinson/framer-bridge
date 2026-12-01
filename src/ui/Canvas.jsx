@@ -8,14 +8,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createCables } from "../lib/cables.js";
 import { S } from "../lib/bridge.js";
-import { KINDS, canLink, layout, portKind, cableKind, BLOCK_W } from "../lib/graph.js";
+import { KINDS, canLink, layout, frames, components, portKind, cableKind, sizeOf, UNIT } from "../lib/graph.js";
 import { store } from "../lib/store.js";
 import { Dot, Btn } from "./masters.jsx";
+import { Face } from "./Widgets.jsx";
 import { I, kindIcon } from "./icons.jsx";
 
-const STEP_NAMES = ["Check", "Export", "Deploy", "Live"];
-
-/** A block on the canvas: its kind, name, a line about it, and dots on its sides. */
+/** A block on the canvas: its widget face at its size, and dots on its sides to connect it. */
 export function Block({ b, x, y, sel, empty, allowed, onType, style, extra = "" }) {
   if (empty) {
     return (
@@ -30,20 +29,11 @@ export function Block({ b, x, y, sel, empty, allowed, onType, style, extra = "" 
   }
   const k = KINDS[b.type];
   const hasIn = b.type !== "framer";
-  const m = b.m;
-  const steps = b.type === "repo" && m ? [m.source, m.export, m.deploy, m.live] : null;
+  const cls = ["blk", b.type, `c-${k.cat}`, `size-${b.size}`, b.st === "err" && "err-c", b.st === "busy" && b.dataDown && "warn-c", sel && "sel"].filter(Boolean).join(" ");
   return (
-    <div className={`blk ${b.type}${b.st === "err" && b.type === "repo" ? " err-c" : ""}${sel ? " sel" : ""}${extra}`} data-b={b.id} style={{ left: x, top: y, ...style }}>
+    <div className={cls + extra} data-b={b.id} style={{ left: x, top: y, ...style }}>
       {hasIn && <button type="button" className="m-port in" data-in={b.id} aria-label={`Connect to ${b.name}`} tabIndex={-1} />}
-      <div className="top t-note"><Dot st={b.st} />{k.name}<span className="icon">{kindIcon(b.type)}</span></div>
-      <p className="t-text clip">{b.name}</p>
-      <p className="t-note clip">{b.sub}</p>
-      {steps && (
-        <div className="steps" title={STEP_NAMES.map((n, i) => `${n}: ${steps[i]}`).join(", ")}>
-          {steps.map((s, i) => <Dot key={i} st={s} />)}
-          <span className="t-note">{m.state[1]}</span>
-        </div>
-      )}
+      <Face b={b} />
       {k.to.length > 0 && <button type="button" className={`m-port out k-${portKind(b.type)}`} data-out={b.id} aria-label={`Connect ${b.name} to another block`} tabIndex={-1} />}
     </div>
   );
@@ -62,10 +52,11 @@ export function Canvas({ g, ui, nav, out }) {
       // A new block sits where it was dropped, else to the right of what its cable comes
       // from, else in the first free spot of the first column.
       const from = pending.from && p[pending.from];
-      const clear = (x, y) => Object.values(p).every((q) => x + BLOCK_W < q.x - 20 || x > q.x + BLOCK_W + 20 || y + 110 < q.y - 10 || y > q.y + 120);
+      const fromW = pending.from ? sizeOf(g.blocks.get(pending.from))[0] : UNIT;
+      const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 20 || x > q.x + w + 20 || y + 120 < q.y - 10 || y > q.y + h + 10; });
       let spot = pending.x != null ? { x: pending.x, y: pending.y } : null;
-      if (!spot && from) { spot = { x: from.x + 290, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 120; }
-      if (!spot) { spot = { x: 0, y: 0 }; while (!clear(spot.x, spot.y)) spot.y += 120; }
+      if (!spot && from) { spot = { x: from.x + fromW + 80, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 130; }
+      if (!spot) { spot = { x: 24, y: 0 }; while (!clear(spot.x, spot.y)) spot.y += 130; }
       p[pending.id] = spot;
     }
     return p;
@@ -82,9 +73,10 @@ export function Canvas({ g, ui, nav, out }) {
   const at = (id) => (drag?.id === id ? drag : pos[id]);
   const all = [...g.blocks.values()];
   const bounds = useMemo(() => {
-    const ps = Object.values(pos);
-    return { w: Math.max(400, ...ps.map((p) => p.x + BLOCK_W)) + PAD, h: Math.max(300, ...ps.map((p) => p.y + 150)) + PAD };
-  }, [pos]);
+    const ps = Object.entries(pos).map(([id, p]) => { const [w, h] = sizeOf(g.blocks.get(id)); return { r: p.x + w, b: p.y + h }; });
+    return { w: Math.max(400, ...ps.map((p) => p.r)) + PAD, h: Math.max(300, ...ps.map((p) => p.b)) + PAD };
+  }, [pos, g]);
+  const boxes = frames(g.blocks, g.links, drag ? { ...pos, [drag.id]: drag } : pos);
 
   // ---------------------------------------------------------------- moving around
   const fit = useCallback(() => {
@@ -303,7 +295,7 @@ export function Canvas({ g, ui, nav, out }) {
   const onDoubleClick = (e) => {
     if (e.target.closest(".blk, .island")) return;
     const p = toMap(e);
-    nav.newAt(p.x - BLOCK_W / 2, p.y - 50, null);
+    nav.newAt(p.x - UNIT / 2, p.y - 50, null);
   };
 
   const targetable = linking ? new Set(all.filter((b) => canLink(linking.from, b, g.links)).map((b) => b.id)) : null;
@@ -312,6 +304,11 @@ export function Canvas({ g, ui, nav, out }) {
     <div className={`screen${out ? " out" : ""}`} ref={screen} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <div className={`map${linking ? " linking" : ""}`} ref={map} style={{ width: bounds.w, height: bounds.h }}>
+          {boxes.map((f) => (
+            <div key={f.id} className="frame" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+              <span className="t-text clip">{f.name}</span><span className="t-note clip">{f.note}</span>
+            </div>
+          ))}
           <svg className="cables" ref={svg} />
           <svg className="dragline">{dragPath && <><path d={dragPath} /><circle cx={linking.p.x} cy={linking.p.y} r="4" /></>}</svg>
           {all.map((b) => {
@@ -336,42 +333,33 @@ export function Canvas({ g, ui, nav, out }) {
 
 /** On a phone: each connection top to bottom, with short cables between. */
 export function Stack({ g, ui, nav, out }) {
-  const used = new Set();
-  const chains = [];
-  for (const p of S.projects.values()) {
-    const ids = [`f:${p.config.framerUrl}`, `r:${p.full}`, `h:${p.full}`, ...[...g.blocks.values()].filter((b) => b.type === "domain" && b.project === p.full).map((b) => b.id)];
-    chains.push(ids.filter((id) => g.blocks.has(id)));
-    ids.forEach((id) => used.add(id));
-  }
-  for (const d of S.linkRepos.values()) {
-    if (!d.links.pull.length || used.has(`r:${d.full}`)) continue;
-    chains.push([`r:${d.full}`]); used.add(`r:${d.full}`);
-  }
-  // A repository that copies into a chain's repository sits beside it.
-  const feeders = (id) => g.links.filter((l) => l.to === id && g.blocks.get(l.from)?.type === "repo" && !used.has(l.from)).map((l) => l.from);
-  const tap = (id) => nav.block(id);
-  const card = (id) => { const b = g.blocks.get(id); return <div key={id} onClick={() => tap(id)}><Block b={b} sel={ui.sel === id} /></div>; };
-  const loose = [...g.blocks.values()].filter((b) => !used.has(b.id) && !g.links.some((l) => l.from === b.id && used.has(l.to)));
+  // Each project top to bottom, in the canvas's order: design, code and data, hosting, address.
+  const pos = layout(g.blocks, g.links);
+  const order = (a, b) => pos[a.id].x - pos[b.id].x || pos[a.id].y - pos[b.id].y;
+  const groups = components(g.blocks, g.links).map((c) => c.sort(order)).sort((a, b) => (b.length > 1) - (a.length > 1) || pos[a[0].id].y - pos[b[0].id].y);
+  const card = (b) => <div key={b.id} onClick={() => nav.block(b.id)}><Block b={b} sel={ui.sel === b.id} /></div>;
   return (
     <div className={`screen phone-screen${out ? " out" : ""}`}>
       <div className="stage">
-        <p className="t-note" style={{ margin: "0 6px 10px" }}>Your blocks</p>
-        {chains.map((ids, n) => (
-          <div className="chain" key={n}>
-            {ids.map((id, i) => {
-              const b = g.blocks.get(id), prev = i && g.blocks.get(ids[i - 1]);
-              const f = feeders(id);
-              const link = prev && g.links.find((l) => l.from === prev.id && l.to === id);
-              return (
-                <div key={id} style={{ display: "contents" }}>
-                  {i > 0 && <i className="vc" style={{ background: link?.st === "err" ? "var(--err)" : `var(--k-${cableKind(prev, b)})`, opacity: link?.st === "" ? 0.4 : 1 }} />}
-                  {f.length ? <div className="twin">{card(id)}{card(f[0])}</div> : card(id)}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-        {loose.filter((b) => !chains.flat().includes(b.id) && !g.links.some((l) => l.from === b.id)).map((b) => <div className="chain" key={b.id}>{card(b.id)}</div>)}
+        {groups.map((bs) => {
+          const f = bs.length > 1 && frames(g.blocks, g.links, pos).find((x) => bs.some((b) => b.id === x.id));
+          return (
+            <div className={`chain${f ? " framed" : ""}`} key={bs[0].id}>
+              {f && <p className="chain-name"><span className="t-text">{f.name}</span><span className="t-note">{f.note}</span></p>}
+              {bs.map((b, i) => {
+                const prev = bs[i - 1];
+                const link = prev && g.links.find((l) => (l.from === prev.id && l.to === b.id) || (l.to === prev.id && l.from === b.id));
+                const src = link && g.blocks.get(link.from);
+                return (
+                  <div key={b.id} style={{ display: "contents" }}>
+                    {i > 0 && <i className="vc" style={{ background: !link ? "transparent" : link.st === "err" ? "var(--err)" : `var(--k-${cableKind(src)})`, opacity: link?.st === "" ? 0.4 : 1 }} />}
+                    {card(b)}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
         {!g.blocks.size && <p className="muted" style={{ margin: "10px 6px 20px" }}>{S.scanning ? "Looking through your repositories…" : "Nothing here yet. Add a Framer site, then connect it to a repository."}</p>}
         <Btn wide onClick={nav.add}>Add a block</Btn>
       </div>

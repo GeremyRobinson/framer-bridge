@@ -36,6 +36,15 @@ async function until(fn, what, ms = 6000) {
   if (shots) await page.screenshot({ path: join(shots, `fail-${failures}.png`) });
 }
 
+// Waits until the canvas stops moving (it refits as blocks arrive).
+async function settled() {
+  let last = "";
+  for (let i = 0; i < 30; i++) {
+    const now = await page.evaluate(() => document.querySelector(".world")?.style.transform + [...document.querySelectorAll(".blk")].map((b) => b.style.left + b.style.top + b.className).join());
+    if (now === last) return;
+    last = now; await wait(150);
+  }
+}
 const mock = createMock();
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -53,7 +62,7 @@ const block = (id) => page.locator(`.blk[data-b="${id}"]`);
 const clickBlock = async (id) => {
   if ((await page.evaluate(() => document.body.dataset.view)) !== "pill") await page.keyboard.press("Escape");
   for (let i = 0; i < 40 && (await page.locator(".island").boundingBox()).height > 60; i++) await wait(50);
-  await wait(150);
+  await settled();
   const b = await block(id).boundingBox();
   await page.mouse.click(b.x + b.width / 2, b.y + 22);
 };
@@ -159,6 +168,7 @@ await bar().getByRole("button", { name: /GitHub repository/ }).click();
 await bar().getByRole("button", { name: /tester\/blog/ }).click();
 await page.keyboard.press("Escape");
 await until(async () => (await block("r:tester/blog").count()) === 1, "a repository added as a block");
+await settled();
 const port = await block("f:https://other.framer.website").locator(".m-port.out").boundingBox();
 const target = await block("r:tester/blog").boundingBox();
 await page.mouse.move(port.x + 6, port.y + 6);
@@ -232,6 +242,7 @@ await bar().getByRole("button", { name: "Auto" }).click();
 
 console.log("Moving and tying");
 await page.keyboard.press("Escape");
+await settled();
 const b0 = await block("r:tester/cms-content").boundingBox();
 await page.mouse.move(b0.x + 40, b0.y + 20); await page.mouse.down(); await page.mouse.move(b0.x + 40, b0.y + 120, { steps: 6 }); await page.mouse.up();
 const b1 = await block("r:tester/cms-content").boundingBox();

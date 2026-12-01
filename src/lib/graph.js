@@ -1,50 +1,68 @@
 // The canvas, worked out from what Bridge found: every connection becomes blocks
 // joined by cables. A Framer site feeds a repository; a repository is hosted on
 // GitHub Pages or Vercel and can copy folders into other repositories; a host serves
-// the site's domains.
+// the site's domains; a Supabase project feeds the app that reads it. Blocks that are
+// joined form a project, drawn as a soft frame around them.
 
 import { S, allLinks } from "./bridge.js";
 import { model, linkState, onVercel, liveUrl } from "./status.js";
 import { siteDomains } from "./domains.js";
+import { supaState } from "./systems.js";
 import { host } from "./format.js";
 
-/** What each kind of block is, and what its cable can reach. */
+/**
+ * What each kind of block is. cat: the kind of system, which sets its colour (never
+ * green, amber or red, so a light always means health). to: what its cable can reach.
+ * sizes: the widget sizes it comes in.
+ */
 export const KINDS = {
-  framer: { name: "Framer site", to: ["repo"], what: "A published site. Bridge exports it into a repository whenever you publish." },
-  repo: { name: "GitHub repository", to: ["repo", "pages", "vercel"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
-  pages: { name: "GitHub Pages", to: ["domain"], what: "Free hosting for a public repository." },
-  vercel: { name: "Vercel", to: ["domain"], what: "Hosting for any repository, private ones included. Deploys after every sync." },
-  domain: { name: "Domain", to: [], what: "Your own address. Bridge shows the DNS records to add and checks them." },
+  framer: { name: "Framer site", cat: "design", to: ["repo"], sizes: ["s", "m"], what: "A published site. Bridge exports it into a repository whenever you publish." },
+  repo: { name: "GitHub repository", cat: "code", to: ["repo", "pages", "vercel"], sizes: ["s", "m", "l"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
+  pages: { name: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
+  vercel: { name: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
+  domain: { name: "Domain", cat: "address", to: [], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
+  supabase: { name: "Supabase", cat: "data", to: ["pages", "vercel"], sizes: ["s", "m", "l"], what: "A database, sign-in and more. Bridge shows what it's used for and whether it's answering." },
 };
+export const CATS = { design: "Design", code: "Code", host: "Hosting", data: "Data", address: "Address" };
 
-export const cableKind = (a, b) => (a.type === "framer" ? "design" : a.type === "repo" && b.type === "repo" ? "content" : b.type === "domain" ? "domain" : "deploy");
-export const portKind = (type) => ({ framer: "design", repo: "deploy", pages: "domain", vercel: "domain" })[type] || "";
+/** A cable is the colour of what flows through it: what its source block is. */
+export const cableKind = (a) => KINDS[a?.type]?.cat || "code";
+export const portKind = (type) => KINDS[type]?.cat || "";
+
+/** Widget sizes: a 210px square, twice as wide, or twice both ways, 16px apart. */
+export const UNIT = 210, SPACE = 16;
+export const SIZES = { s: [UNIT, UNIT], m: [UNIT * 2 + SPACE, UNIT], l: [UNIT * 2 + SPACE, UNIT * 2 + SPACE] };
+export const BLOCK_W = UNIT;
+export const defaultSize = (b) => (b.type === "supabase" ? "l" : (b.type === "vercel" || b.type === "pages") && b.perDay?.some(Boolean) ? "m" : "s");
+export const sizeOf = (b) => SIZES[b?.size || "s"];
 
 /** Domain checks, cached across renders: `${full} ${domain}` -> result of checkDomain. */
 export const domainChecks = new Map();
+
+const worst = (...sts) => (sts.includes("err") ? "err" : sts.includes("busy") ? "busy" : sts.includes("ok") ? "ok" : "");
 
 /** Blocks and links for everything Bridge knows about. */
 export function graph() {
   const blocks = new Map();
   const links = [];
   const add = (b) => { if (!blocks.has(b.id)) blocks.set(b.id, b); return blocks.get(b.id); };
-  const link = (from, to, st, extra = {}) => links.push({ id: `${from}>${to}`, from, to, st, ...extra });
-  const repoBlock = (full) => add({ id: `r:${full}`, type: "repo", full, name: full.split("/")[1], sub: full });
+  const link = (from, to, st, extra = {}) => { if (!links.some((l) => l.from === from && l.to === to)) links.push({ id: `${from}>${to}`, from, to, st, ...extra }); };
+  const repoBlock = (full) => add({ id: `r:${full}`, type: "repo", full, name: full.split("/")[1], sub: full, info: S.repoInfo.get(full) });
 
-  const projects = [...S.projects.values()];
-  for (const p of projects) {
+  for (const p of S.projects.values()) {
     const m = p.loaded ? model(p) : null;
     const st = !m ? "busy" : m.state[0];
     const f = add({ id: `f:${p.config.framerUrl}`, type: "framer", url: p.config.framerUrl, name: host(p.config.framerUrl), projects: [] });
     f.projects.push(p.full);
     // A site's light: could Bridge reach it when it last checked.
     const fs = !m ? "busy" : m.source === "idle" ? "" : m.source;
-    f.st = f.st === "err" || fs === "err" ? "err" : f.st === "busy" || fs === "busy" ? "busy" : fs || f.st || "";
+    f.st = worst(f.st || "", fs);
     const r = repoBlock(p.full);
     Object.assign(r, { project: p.full, st, m });
     link(f.id, r.id, !m ? "busy" : m.source === "err" || m.export === "err" ? "err" : m.running ? "busy" : p.paused ? "" : "ok");
     const vercel = onVercel(p);
-    const h = add({ id: `h:${p.full}`, type: vercel ? "vercel" : "pages", project: p.full, name: p.full.split("/")[1], sub: p.loaded ? host(liveUrl(p)) : "" });
+    const info = S.repoInfo.get(p.full);
+    const h = add({ id: `h:${p.full}`, type: vercel ? "vercel" : "pages", project: p.full, full: p.full, name: p.full.split("/")[1], sub: p.loaded ? host(liveUrl(p)) : "", info, perDay: info?.deploysPerDay });
     h.st = !m ? "busy" : m.live === "idle" ? "" : m.live;
     link(r.id, h.id, !m ? "busy" : m.deploy === "err" ? "err" : m.deploy === "busy" ? "busy" : m.deploy === "ok" ? "ok" : "");
     for (const d of siteDomains(p)) {
@@ -62,11 +80,53 @@ export function graph() {
     link(src.id, dest.id, st, { lid: l.id });
   }
   for (const url of S.looseSites) add({ id: `f:${url}`, type: "framer", url, name: host(url), loose: true, projects: [], st: "" });
-  for (const full of S.looseRepos) { const b = repoBlock(full); b.loose = !links.some((l) => l.from === b.id || l.to === b.id); b.st ??= ""; }
+  for (const full of S.looseRepos) repoBlock(full);
+
+  // Any other repository Bridge knows is hosted: its host and address, from its deploys.
+  for (const b of [...blocks.values()]) {
+    if (b.type !== "repo" || b.project) continue;
+    const info = S.repoInfo.get(b.full);
+    if (!info?.loaded || info.err) { b.st ??= info?.err ? "" : "busy"; continue; }
+    b.st ??= "ok";
+    if (!info.host) continue;
+    const last = info.deploys?.[0];
+    const live = info.deploys?.find((d) => d.state === "success");
+    const dst = !last ? "" : last.state === "success" ? "ok" : ["pending", "queued", "in_progress"].includes(last.state) ? "busy" : last.state === "inactive" ? "ok" : "err";
+    const h = add({ id: `h:${b.full}`, type: info.host, full: b.full, plain: true, name: b.name, sub: host(info.liveUrl || live?.url || ""), info, perDay: info.deploysPerDay, st: live ? (dst === "err" ? "err" : dst === "busy" ? "busy" : "ok") : dst });
+    link(b.id, h.id, dst);
+    if (info.homepage) {
+      const a = add({ id: `a:${b.full}`, type: "domain", plain: true, full: b.full, domain: host(info.homepage), name: host(info.homepage), st: h.st, sub: h.st === "ok" ? "Answering" : "Not answering yet" });
+      link(h.id, a.id, h.st === "ok" ? "ok" : "");
+    }
+  }
+
+  // Supabase projects, and the apps they feed.
+  for (const d of S.data) {
+    const s = S.supa.get(d.ref);
+    const [st, words] = supaState(s);
+    add({ id: `s:${d.ref}`, type: "supabase", ref: d.ref, name: d.name || s?.health?.name || d.ref, sub: words, st, words, s, impact: d.impact });
+  }
+  for (const w of S.wires) {
+    const a = blocks.get(w.from), b = blocks.get(w.to);
+    if (a && b) link(a.id, b.id, a.st === "err" ? "err" : a.st === "ok" ? "ok" : "", { wire: true });
+  }
+  // When a database stops, what it feeds is only partly up, and so is what that serves.
+  for (const l of links) {
+    const a = blocks.get(l.from), b = blocks.get(l.to);
+    if (a.type !== "supabase" || a.st !== "err") continue;
+    b.dataDown = a.name;
+    if (b.st === "ok" || !b.st) b.st = "busy";
+    for (const l2 of links) if (l2.from === b.id) { const c = blocks.get(l2.to); c.dataDown = a.name; if (c.st === "ok") c.st = "busy"; l2.st = "busy"; }
+  }
+
   for (const b of blocks.values()) {
     if (b.type === "framer") b.sub = b.loose ? "Not connected yet" : "Published site";
-    if (b.type === "repo" && !b.project) b.sub = b.loose ? `${b.full} · not linked yet` : b.full;
+    if (b.type === "repo" && !b.project) {
+      b.loose = !links.some((l) => l.from === b.id || l.to === b.id);
+      b.sub = b.loose && !b.info?.host ? `${b.full} · not linked yet` : b.full;
+    }
     b.st ??= "";
+    b.size = KINDS[b.type].sizes.includes(S.sizes[b.id]) ? S.sizes[b.id] : defaultSize(b);
   }
   return { blocks, links };
 }
@@ -77,29 +137,54 @@ export function canLink(a, b, links) {
   if (links.some((l) => l.from === a.id && l.to === b.id)) return false;
   if (a.type === "framer") return b.type === "repo" && !b.project;
   if (a.type === "repo") return b.type === "repo";
+  if (a.type === "supabase") return b.type === "vercel" || b.type === "pages";
   return false;
 }
 
-const COLS = { framer: 0, repo: 1, pages: 2, vercel: 2, domain: 3 };
-export const COL_X = [0, 290, 580, 870];
-export const BLOCK_W = 210;
-const GAP = 120;
+// ------------------------------------------------------------------ where blocks sit
+
+const COLS = { framer: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
+const GAP_X = 80, GAP_Y = 32;
+/** Room between projects, for each frame's name above it. */
+export const FRAME = { pad: 24, top: 58 };
+const PROJECT_GAP = FRAME.top + FRAME.pad + 40;
+
+/** Blocks joined by cables, each set once: [[block, …], …], largest connections first. */
+export function components(blocks, links) {
+  const seen = new Set(), out = [];
+  const nb = new Map([...blocks.keys()].map((id) => [id, []]));
+  for (const l of links) { nb.get(l.from)?.push(l.to); nb.get(l.to)?.push(l.from); }
+  for (const id of blocks.keys()) {
+    if (seen.has(id)) continue;
+    const comp = [], stack = [id];
+    seen.add(id);
+    while (stack.length) { const x = stack.pop(); comp.push(blocks.get(x)); for (const y of nb.get(x)) if (!seen.has(y)) { seen.add(y); stack.push(y); } }
+    out.push(comp);
+  }
+  return out;
+}
 
 /**
  * Where each block sits: columns by kind (a repository that only feeds others sits with
- * the sources), rows following each chain. Saved positions win.
+ * the sources), each project's blocks following its chains, projects one under another,
+ * blocks on their own last. Saved positions win.
  */
 export function layout(blocks, links, saved = {}) {
   const pos = {};
   const incoming = new Set(links.map((l) => l.to));
-  const col = (b) => (b.type === "repo" && !b.project && !incoming.has(b.id) ? 0 : COLS[b.type]);
+  const col = (b) => (b.type === "repo" && !b.project && !incoming.has(b.id) && links.some((l) => l.from === b.id && blocks.get(l.to)?.type === "repo") ? 0 : COLS[b.type]);
+  // Each column is as wide as its widest block.
+  const colW = [0, 0, 0, 0];
+  for (const b of blocks.values()) colW[col(b)] = Math.max(colW[col(b)], sizeOf(b)[0]);
+  const colX = [FRAME.pad];
+  for (let c = 1; c < 4; c++) colX[c] = colX[c - 1] + (colW[c - 1] || UNIT) + GAP_X;
   const nextY = [0, 0, 0, 0];
   const place = (b, minY = 0) => {
     if (pos[b.id]) return pos[b.id];
     const c = col(b);
     const y = Math.max(nextY[c], minY);
-    nextY[c] = y + GAP;
-    return (pos[b.id] = { x: COL_X[c], y });
+    nextY[c] = y + sizeOf(b)[1] + GAP_Y;
+    return (pos[b.id] = { x: colX[c], y });
   };
   const down = (b, y) => {
     for (const l of links.filter((x) => x.from === b.id)) {
@@ -111,11 +196,37 @@ export function layout(blocks, links, saved = {}) {
       down(t, p.y);
     }
   };
-  // Chains start at blocks nothing feeds.
-  const starts = [...blocks.values()].filter((b) => !incoming.has(b.id));
-  starts.sort((a, b) => (a.loose ? 1 : 0) - (b.loose ? 1 : 0));
-  for (const b of starts) { const p = place(b); down(b, p.y); }
-  for (const b of blocks.values()) place(b);
+  const comps = components(blocks, links);
+  const joined = comps.filter((c) => c.length > 1), alone = comps.filter((c) => c.length === 1).map((c) => c[0]);
+  let top = FRAME.top;
+  for (const comp of joined) {
+    nextY.fill(top);
+    const starts = comp.filter((b) => !incoming.has(b.id)).sort((a, b) => (a.type === "supabase") - (b.type === "supabase"));
+    for (const b of starts) { const p = place(b, top); down(b, p.y); }
+    for (const b of comp) place(b, top);
+    top = Math.max(...nextY) - GAP_Y + PROJECT_GAP;
+  }
+  nextY.fill(joined.length ? top - FRAME.top : 0);
+  alone.sort((a, b) => (a.loose ? 1 : 0) - (b.loose ? 1 : 0));
+  for (const b of alone) place(b);
   for (const [id, p] of Object.entries(saved)) if (pos[id]) pos[id] = p;
   return pos;
+}
+
+/** The frame around each project: { id, name, note, x, y, w, h } from where its blocks are. */
+export function frames(blocks, links, pos) {
+  return components(blocks, links).filter((c) => c.length > 1).map((comp) => {
+    const ps = comp.map((b) => ({ b, p: pos[b.id] })).filter((x) => x.p);
+    if (!ps.length) return null;
+    const x0 = Math.min(...ps.map(({ p }) => p.x)), y0 = Math.min(...ps.map(({ p }) => p.y));
+    const x1 = Math.max(...ps.map(({ b, p }) => p.x + sizeOf(b)[0])), y1 = Math.max(...ps.map(({ b, p }) => p.y + sizeOf(b)[1]));
+    const lead = comp.find((b) => b.type === "repo" && b.project) || comp.find((b) => b.type === "repo") || comp[0];
+    const kinds = new Set(comp.map((b) => KINDS[b.type].cat));
+    const st = worst(...comp.map((b) => b.st));
+    return {
+      id: comp.map((b) => b.id).sort()[0], name: lead.name, st,
+      note: `${comp.length} systems${st === "ok" ? ", all up" : st === "err" ? ", one needs a look" : comp.some((b) => b.dataDown) ? ", partly up" : ""}`,
+      kinds: [...kinds], x: x0 - FRAME.pad, y: y0 - FRAME.top, w: x1 - x0 + FRAME.pad * 2, h: y1 - y0 + FRAME.top + FRAME.pad,
+    };
+  }).filter(Boolean);
 }

@@ -1,7 +1,8 @@
 // Bridge: the canvas of blocks, and the bar at the top that does everything else.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { S, subscribe, start, changed } from "./lib/bridge.js";
+import { S, subscribe, start, changed, addWire, say } from "./lib/bridge.js";
+import { loadRepo, loadSupabase, hasSupabaseToken } from "./lib/systems.js";
 import { checkDomain } from "./lib/domains.js";
 import { graph, domainChecks } from "./lib/graph.js";
 
@@ -38,12 +39,22 @@ export function App() {
       checkDomain(p, b.domain).then((r) => { domainChecks.set(key, r); changed(); }, () => {}).finally(() => checking.delete(key));
     }
   }, [g]);
+  // Every repository on the canvas: what it is and where it's hosted. Every Supabase
+  // block: whether it's answering, and what it's used for.
+  useEffect(() => {
+    if (S.phase !== "in") return;
+    for (const b of g.blocks.values()) if (b.type === "repo" && !S.repoInfo.has(b.full)) loadRepo(b.full);
+    if (hasSupabaseToken()) for (const d of S.data) if (!S.supa.has(d.ref)) loadSupabase(d.ref, { usage: true });
+  }, [g]);
   // Just back from GitHub: offer Vercel once.
   useEffect(() => { if (S.phase === "in" && S.fresh) { S.fresh = false; setUi((u) => ({ ...u, view: "welcome" })); } }, [version]);
 
   const nav = useMemo(() => {
     const set = (patch) => setUi((u) => ({ ...u, ...patch }));
-    const newAt = (x, y, from) => set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random() } });
+    const newAt = (x, y, from, extra = {}) => {
+      if (!extra.allowed && !allowedFor(from).length) return say(from?.type === "supabase" ? "Drop it on the hosting block of the app that uses it" : "Nothing can be made from here", "");
+      set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
+    };
     return {
       open: () => setUi((u) => ({ ...u, view: u.sel && g.blocks.has(u.sel) ? "block" : "home" })),
       close: () => set({ view: "pill", sel: null, pending: null }),
@@ -53,12 +64,15 @@ export function App() {
       add: () => newAt(null, null, null),
       newAt,
       newFrom: (b) => newAt(null, null, b),
+      /** A Supabase block for the app b, wired to it. */
+      dataFor: (b) => newAt(null, null, null, { allowed: ["supabase"], kind: "supabase", to: b.id }),
       pickKind: (kind) => setUi((u) => ({ ...u, view: "choose", pending: u.pending && { ...u.pending, kind, n: Math.random() } })),
       cancelNew: () => set({ view: "home", pending: null }),
       back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "home" })),
       connect: (a, b) => {
         if (a.type === "framer") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
         else if (a.type === "repo") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
+        else if (a.type === "supabase") { addWire(a.id, b.id); say(`${a.name} now feeds ${b.name}`); set({ view: "block", sel: a.id, pending: null }); }
       },
     };
   }, [g]);

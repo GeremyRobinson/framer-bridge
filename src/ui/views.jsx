@@ -10,13 +10,14 @@ import { model, activityItems, linkActivity, linkState, liveUrl, onVercel, verce
 import { connectSite, createLink, checkLink, saveSettings, setPaused, unlink } from "../lib/actions.js";
 import { gh, secretNames, friendly, SECRET } from "../lib/github.js";
 import { checkDomain, addDomains, removeDomain, framerDomain, listDomains, hasVercelToken, setVercelToken, domainError } from "../lib/domains.js";
-import { KINDS, cableKind, domainChecks } from "../lib/graph.js";
+import { KINDS, CATS, cableKind, domainChecks } from "../lib/graph.js";
 import { ago, clock, host, nextCheck, normalizeFramerUrl, normalizeDomain, suggestName, dayFmt, secs } from "../lib/format.js";
 import { store } from "../lib/store.js";
 import {
   Dot, Ring, Btn, Btns, Link, Round, Close, Tabs, Widget, Stat, Expand, Props, PropText, PropValue, PropSelect, PropToggle, Rows, Pick, Thumb, useSteps,
 } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
+import { SizePicker, SupabaseConnect, SupabasePick, SupabaseBlock, RepoFacts, PlainHost, PlainDomain } from "./systemViews.jsx";
 
 const countdown = () => clock((nextCheck() - Date.now()) / 1000);
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
@@ -41,6 +42,7 @@ export function Pill({ g, ui, nav, phone }) {
   const err = loaded.find((p) => model(p).state[0] === "err");
   const sel = ui.sel && g.blocks.get(ui.sel);
   const n = S.projects.size;
+  const dataDown = [...g.blocks.values()].find((b) => b.type === "supabase" && b.st === "err");
   let lead = I.mark, say_, chip = null, track = false;
   if (S.note) {
     const st = S.note.state;
@@ -53,6 +55,11 @@ export function Pill({ g, ui, nav, phone }) {
     say_ = <><span>Syncing {busy.full.split("/")[1]}</span>{!phone && <span className="muted">{m.step}</span>}</>;
     if (m.since) chip = <span className="chip">{since(m.since)}</span>;
     track = true;
+  } else if (dataDown) {
+    lead = <Ring sm c="err" />;
+    const fed = g.links.filter((l) => l.from === dataDown.id).map((l) => g.blocks.get(l.to)?.name).filter(Boolean);
+    say_ = <><span>{fed[0] || dataDown.name}: Supabase {dataDown.words === "Paused" ? "is paused" : "isn't answering"}</span></>;
+    chip = <Btn onClick={(e) => { e.stopPropagation(); nav.block(dataDown.id); }}>Look</Btn>;
   } else if (err) {
     lead = <Ring sm c="err" />;
     say_ = <><span>{err.full.split("/")[1]}</span><span className="muted">{model(err).why}</span></>;
@@ -236,14 +243,17 @@ export function Home({ g, nav, phone }) {
 export function BlockView({ g, ui, nav }) {
   const b = g.blocks.get(ui.sel);
   if (!b) return <div className="v"><Head label="All blocks" nav={nav} /><Note>This block is gone.</Note></div>;
+  const plain = b.plain;
   const body = {
-    framer: FramerBlock, repo: b.project ? SiteRepo : RepoBlock, pages: HostBlock, vercel: HostBlock, domain: DomainBlock,
+    framer: FramerBlock, repo: b.project ? SiteRepo : RepoBlock, pages: plain ? PlainHost : HostBlock, vercel: plain ? PlainHost : HostBlock,
+    domain: plain ? PlainDomain : DomainBlock, supabase: SupabaseBlock,
   }[b.type];
   return (
     <div className="v">
       <Head label="All blocks" nav={nav} />
       <div className="title"><Dot st={b.st} /><h2 className="t-figure clip" style={{ flex: 1 }}>{b.name}</h2><span className="t-note">{KINDS[b.type].name}</span></div>
-      {body && <BlockBody key={b.id} Body={body} b={b} g={g} nav={nav} ui={ui} />}
+      {body && <BlockBody key={b.id} Body={body} b={b} g={g} nav={nav} ui={ui} Connected={<Connected b={b} g={g} nav={nav} />} />}
+      <SizePicker b={b} />
     </div>
   );
 }
@@ -465,9 +475,11 @@ function RepoBlock({ b, g, nav }) {
   const linked = allLinks().some((l) => l.dest === b.full || l.repo === b.full);
   return (
     <>
-      {!linked && (
+      <RepoFacts b={b} g={g} nav={nav} />
+      {!linked && !b.info?.host && (
         <Widget label="Not linked yet"><p style={{ marginTop: 8 }}>Drag its dot to another repository to copy a folder there on every push.</p></Widget>
       )}
+      <Connected b={b} g={g} nav={nav} />
       <RepoLinks full={b.full} />
       <Btns>
         {d?.links.pull.length > 0 && <Btn onClick={() => pull(b.full)}>Copy now</Btn>}
@@ -501,6 +513,7 @@ function HostBlock({ b, g, nav }) {
       {vercel && p.vercelLinked && p.lastDeploy && !p.liveUp && !p.vercelOtherFolder && (
         <Widget label="Can't find the site on Vercel"><p style={{ marginTop: 8 }}>If Vercel gave it another address, add it in the repository's Settings.</p></Widget>
       )}
+      {b.dataDown && <Widget label={`Up, but ${b.dataDown} isn't answering`} className="alert"><p style={{ marginTop: 8 }}>The site loads; anything that needs its data doesn't work until it's back.</p></Widget>}
       <div className="stack">
         <Stat label="Serving at" figure={host(url)} note={m.live === "ok" ? "Online" : m.live === "err" ? (p.pages?.missing ? "GitHub Pages is off" : "Not answering") : m.live === "busy" ? "Updating" : "Not yet"} icon={I.globe} />
         <Expand label="Deploys" figure={m.deploy === "busy" ? "Deploying" : p.lastDeploy ? "Ready" : "None yet"} note={p.lastDeploy ? `Last one ${ago(p.lastDeploy)} · after every sync` : "After the first sync"} open={open} onToggle={() => setOpen((o) => !o)}>
@@ -511,6 +524,7 @@ function HostBlock({ b, g, nav }) {
       <Btns>
         <Btn onClick={() => nav.newFrom(b)}>Add a domain</Btn>
         <Link href={url}>View site</Link>
+        {!g.links.some((l) => l.to === b.id && g.blocks.get(l.from)?.type === "supabase") && <Btn quiet onClick={() => nav.dataFor(b)}>Connect Supabase</Btn>}
       </Btns>
     </>
   );
@@ -558,7 +572,7 @@ function DomainBlock({ b, g, nav }) {
 
 /** What a new block can be, given what its cable comes from. */
 export function allowedFor(from) {
-  if (!from) return ["framer", "repo"];
+  if (!from) return ["framer", "repo", "supabase"];
   if (from.type === "framer") return ["repo"];
   if (from.type === "repo") return ["repo"];
   if (from.type === "pages" || from.type === "vercel") return ["domain"];
@@ -587,7 +601,15 @@ export function Choose({ ui, nav, g }) {
             </button>
           ))}
         </div>
-        {!from && <Note>Hosting and domains come from a repository: connect a site to one first, then drag from its blocks.</Note>}
+        {!from && <Note>Hosting and domains come from a repository: Bridge finds where a repository is hosted, or connect a site to one, then drag from its blocks.</Note>}
+      </div>
+    );
+  }
+  if (kind === "supabase") {
+    return (
+      <div className="v">
+        <Head label="Supabase" onBack={back} nav={nav} />
+        <SupabasePick to={pend?.to} nav={nav} g={g} />
       </div>
     );
   }
@@ -805,7 +827,7 @@ export function applyTheme(t = store.get(THEME_KEY)) {
 export function Account({ nav }) {
   const [theme, setTheme] = useState(store.get(THEME_KEY) || "auto");
   const pick = (t) => { setTheme(t); if (t === "auto") store.del(THEME_KEY); else store.set(THEME_KEY, t); applyTheme(t); };
-  const sw = (k, t) => ({ lead: <i style={{ width: 22, height: 2.5, borderRadius: 2, background: `var(--k-${k})`, flex: "none" }} />, title: t });
+  const sw = (k, t, n) => ({ lead: <i style={{ width: 22, height: 2.5, borderRadius: 2, background: `var(--k-${k})`, flex: "none" }} />, title: t, note: n });
   return (
     <div className="v">
       <Head label="Account" nav={nav} />
@@ -815,10 +837,11 @@ export function Account({ nav }) {
       </Widget>
       <Props><PropValue k="Appearance"><Tabs items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></PropValue></Props>
       <VercelConnect />
-      <Widget label="Cables">
+      <SupabaseConnect />
+      <Widget label="Cables: the colour of what flows through them">
         <div style={{ marginTop: 12 }}>
           <Rows items={[
-            sw("design", "Design, from a Framer site"), sw("content", "Files, between repositories"), sw("deploy", "Deploys, to hosting"), sw("domain", "Addresses, to a domain"),
+            sw("design", "Design", "Framer, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"),
             { lead: <i style={{ width: 7, height: 16, borderRadius: 2.5, background: "var(--tie)", margin: "0 7px", flex: "none" }} />, title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut." },
           ]} />
         </div>

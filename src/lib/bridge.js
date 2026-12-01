@@ -8,12 +8,15 @@ import { loadStatus, loadLinkStatus, model } from "./status.js";
 import { dispatch, dispatchPull, updateTools } from "./actions.js";
 import { normalizeFramerUrl } from "./format.js";
 import { store } from "./store.js";
+import { watchSystems } from "./systems.js";
 
 const TOKEN_KEY = "framer-bridge:token";
 const CACHE_KEY = "framer-bridge:projects";
 const LINKS_CACHE_KEY = "framer-bridge:links";
 const SITES_KEY = "framer-bridge:sites";
 const REPO_SOURCES_KEY = "framer-bridge:repo-sources";
+const SYSTEMS_KEY = "framer-bridge:systems";
+const systems = store.json(SYSTEMS_KEY, {});
 
 export const S = {
   phase: "starting", // "starting" | "signedOut" | "in"
@@ -28,6 +31,16 @@ export const S = {
   /** Framer sites and repositories added on the canvas but not connected yet. */
   looseSites: store.json(SITES_KEY, []),
   looseRepos: store.json(REPO_SOURCES_KEY, []),
+  /** Supabase projects on the canvas: [{ ref, name, impact }]. impact: what stops when it stops. */
+  data: systems.data || [],
+  /** Cables drawn by hand to a Supabase block's app: [{ from, to }] as block ids. */
+  wires: systems.wires || [],
+  /** Block id -> "s" | "m" | "l", where it was changed from the default. */
+  sizes: systems.sizes || {},
+  /** full_name -> what the repository is (systems.js loadRepo). */
+  repoInfo: new Map(),
+  /** Supabase ref -> health and usage (systems.js loadSupabase). */
+  supa: new Map(),
   scanning: false,
   scanError: null,
   /** A short message the bar shows for a moment: { text, state }. */
@@ -81,6 +94,7 @@ export async function signIn(token, user = null, fresh = false) {
   pullSettings();
   scan().then(updateAllTools).catch((err) => { S.scanError = friendly(err); S.scanning = false; changed(); });
   setInterval(changed, 1000); // countdowns and timers
+  watchSystems();
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshAll(); });
 }
 
@@ -94,20 +108,22 @@ export async function signInWithToken(token) {
 
 export async function signOut() {
   await account.signOut();
-  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY]) store.del(k);
+  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY, "framer-bridge:supabase-token"]) store.del(k);
   location.reload();
 }
 
 // ------------------------------------------------------------------ sites added on the canvas
 
 let pushTimer;
+const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes });
 function saveSites() {
   store.set(SITES_KEY, JSON.stringify(S.looseSites));
   store.set(REPO_SOURCES_KEY, JSON.stringify(S.looseRepos));
+  store.set(SYSTEMS_KEY, JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes }));
   changed();
   if (!S.accountId) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => account.saveSettings(S.accountId, { sites: S.looseSites, repos: S.looseRepos }).catch((err) => console.warn("Couldn't save settings", err)), 500);
+  pushTimer = setTimeout(() => account.saveSettings(S.accountId, settings()).catch((err) => console.warn("Couldn't save settings", err)), 500);
 }
 
 /** Brings in the sites saved on other devices. */
@@ -117,9 +133,17 @@ async function pullSettings() {
     const remote = await account.loadSettings(S.accountId);
     const sites = [...new Set([...(remote.sites || []), ...S.looseSites])];
     const repos = [...new Set([...(remote.repos || []), ...S.looseRepos])];
-    const more = sites.length !== (remote.sites || []).length || repos.length !== (remote.repos || []).length;
+    const data = [...(remote.data || [])];
+    for (const d of S.data) if (!data.some((x) => x.ref === d.ref)) data.push(d);
+    const wires = [...(remote.wires || [])];
+    for (const w of S.wires) if (!wires.some((x) => x.from === w.from && x.to === w.to)) wires.push(w);
+    const more = sites.length !== (remote.sites || []).length || repos.length !== (remote.repos || []).length
+      || data.length !== (remote.data || []).length || wires.length !== (remote.wires || []).length;
     S.looseSites = sites;
     S.looseRepos = repos;
+    S.data = data;
+    S.wires = wires;
+    S.sizes = { ...S.sizes, ...(remote.sizes || {}) };
     if (more) saveSites(); else changed();
   } catch (err) {
     console.warn("Couldn't load settings", err);
@@ -138,6 +162,33 @@ export function addRepoSource(full) {
   if (!S.looseRepos.includes(full) && !allLinks().some((l) => l.repo === full)) { S.looseRepos.push(full); saveSites(); }
 }
 export function removeRepoSource(full) { S.looseRepos = S.looseRepos.filter((r) => r !== full); saveSites(); }
+
+/** A Supabase project on the canvas, optionally wired straight to the block it feeds. */
+export function addData({ ref, name }, to = null) {
+  if (!S.data.some((d) => d.ref === ref)) S.data.push({ ref, name, impact: "" });
+  if (to) addWire(`s:${ref}`, to, false);
+  saveSites();
+}
+export function removeData(ref) {
+  S.data = S.data.filter((d) => d.ref !== ref);
+  S.wires = S.wires.filter((w) => w.from !== `s:${ref}`);
+  S.supa.delete(ref);
+  saveSites();
+}
+export function setImpact(ref, impact) {
+  const d = S.data.find((x) => x.ref === ref);
+  if (d) { d.impact = impact; saveSites(); }
+}
+export function addWire(from, to, save = true) {
+  if (!S.wires.some((w) => w.from === from && w.to === to)) S.wires.push({ from, to });
+  if (save) saveSites();
+}
+export function removeWire(from, to) { S.wires = S.wires.filter((w) => !(w.from === from && w.to === to)); saveSites(); }
+/** A block's widget size. Back to the default when it's the default. */
+export function setSize(id, size, fallback) {
+  if (size === fallback) delete S.sizes[id]; else S.sizes[id] = size;
+  saveSites();
+}
 
 /** "owner/name", a github.com link, or just a name in your own account. */
 export function parseRepo(v) {

@@ -19,6 +19,7 @@ export const I = {
   framer: svg(<><path d="M5 2.5h10v5H10L5 2.5Z" /><path d="M5 7.5h5l5 5H5v-5Z" /><path d="M5 12.5h5v5l-5-5Z" /></>),
   repo: svg(<><path d="M5 3.5h9.5v13H5.5A1.5 1.5 0 0 1 4 15V4.5a1 1 0 0 1 1-1Z" /><path d="M4 14.5h10.5" /></>),
   vercel: svg(<path d="M10 3.5 17 16H3L10 3.5Z" />),
+  data: svg(<><ellipse cx="10" cy="5" rx="6" ry="2.5" /><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5" /><path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" /></>),
   domain: svg(<><path d="M8 12l4-4" /><path d="M9.5 5.5l1-1a3.2 3.2 0 0 1 4.5 4.5l-1 1M10.5 14.5l-1 1A3.2 3.2 0 0 1 5 11l1-1" /></>),
   github: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -28,6 +29,6 @@ export const I = {
 };
 
 /** The icon for a kind of block. */
-export const kindIcon = (type) => ({ framer: I.framer, repo: I.repo, pages: I.globe, vercel: I.vercel, domain: I.domain })[type];
+export const kindIcon = (type) => ({ framer: I.framer, repo: I.repo, pages: I.globe, vercel: I.vercel, domain: I.domain, supabase: I.data })[type];
 /** The same icon at 18px for lists. */
 export const small = (icon) => <span style={{ width: 18, height: 18, display: "grid" }} className="sm-icon">{icon}</span>;

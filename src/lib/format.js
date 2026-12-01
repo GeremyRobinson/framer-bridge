@@ -54,3 +54,13 @@ export function cleanDir(v) {
 
 /** A name for a new repository, from a site's address. */
 export const suggestName = (url) => host(url).replace(/^www\./, "").replace(/\.framer\.(website|app|ai)$/, "").replace(/\.[a-z]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "-");
+
+/** How long ago, as a widget figure: "now", "15m", "2h", "3d". */
+export function short(iso) {
+  if (!iso) return "–";
+  const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  if (s < 86400) return `${Math.round(s / 3600)}h`;
+  return `${Math.round(s / 86400)}d`;
+}

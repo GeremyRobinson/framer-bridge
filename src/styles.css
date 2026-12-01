@@ -298,3 +298,69 @@ body { overflow: hidden; }
 .pill .m-round img { display: block; }
 .m-row a, .m-widget a { text-decoration: none; }
 .m-row a:hover, .m-widget a:hover { text-decoration: underline; }
+
+/* ============================================================ widgets (v4)
+   Kinds of system, each with one colour. It shows in four places only: the chip, the
+   dot a cable leaves from, the cable, and the widget's chart; the widget stays grey.
+   None is green, amber or red, so a light always means health. */
+:root { --k-code: var(--k-content); --k-host: var(--k-deploy); --k-address: var(--k-domain); }
+.core.k-code { stroke: var(--k-code); } .core.k-host { stroke: var(--k-host); } .core.k-address { stroke: var(--k-address); }
+svg.cables .core.err { stroke: var(--err); }
+.m-port.k-code { box-shadow: inset 0 0 0 2px var(--k-code); } .m-port.k-host { box-shadow: inset 0 0 0 2px var(--k-host); } .m-port.k-address { box-shadow: inset 0 0 0 2px var(--k-address); }
+.c-design { --c: var(--k-design); } .c-code { --c: var(--k-code); } .c-host { --c: var(--k-host); } .c-data { --c: var(--k-data); } .c-address { --c: var(--k-address); }
+
+/* Sizes: a 210px square, twice as wide, twice both ways. */
+.blk.size-s, .blk.size-m, .blk.size-l { display: flex; flex-direction: column; padding: 14px 16px 14px; }
+.blk.size-s { width: 210px; height: 210px; } .blk.size-m { width: 436px; height: 210px; } .blk.size-l { width: 436px; height: 436px; }
+.blk.warn-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--busy) 55%, transparent); }
+.blk.err-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--err) 55%, transparent); }
+.blk.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* Chip: the kind of system. */
+.w-chip { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--c) 16%, var(--surface)); color: var(--c); }
+.w-chip svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.w-hd { display: flex; align-items: center; gap: var(--gap); height: 28px; min-width: 0; }
+.w-hd .m-dot { margin-left: auto; }
+.blk .w-name { margin: 8px 0 0; }
+.w-addr { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Figure, with its note beside it. */
+.w-fig { display: flex; align-items: baseline; gap: var(--gap); margin-top: auto; white-space: nowrap; min-width: 0; }
+.size-m .w-fig, .size-l .w-fig { margin-top: 10px; }
+.size-m .w-hd + .w-fig { margin-top: 6px; }
+.w-foot { display: flex; align-items: center; gap: var(--gap); justify-content: space-between; white-space: nowrap; margin-top: 4px; min-width: 0; }
+.size-m .w-foot, .size-l .w-foot { margin-top: auto; }
+.w-steps { display: inline-flex; gap: 5px; flex: none; }
+.w-foot .clip { flex: 1; }
+/* Bars and Spark: the trend, in the system's colour. */
+.w-bars { display: flex; align-items: flex-end; gap: 4px; height: 44px; margin: 10px 0 6px; }
+.w-bars i { flex: 1; min-height: 3px; border-radius: 3px; background: var(--c); }
+.w-bars i.z { background: var(--raised); }
+.w-spark { display: block; width: 100%; height: 52px; margin: 8px 0 4px; overflow: visible; flex: none; }
+.w-spark .ln { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.w-spark .ar { fill: var(--c); opacity: .12; }
+/* Meter: how full, like a battery. */
+.w-meter { display: inline-block; width: 44px; height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; flex: none; }
+.w-meter i { display: block; height: 100%; background: var(--c); border-radius: 4px; }
+/* Use rows: what a system is used for, each with its own light. */
+.w-uses { display: grid; margin-top: 8px; }
+.w-use { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; height: 32px; border-top: 1px solid var(--hair); }
+.blk .w-use .t-text { margin: 0; }
+.w-use > .t-note { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--gap); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+/* Impact: what stops when a system stops. */
+.w-impact { margin: 10px 0 4px; padding: 10px 12px; border-radius: var(--r-row); background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
+.w-impact b { font-weight: 400; color: var(--err); }
+/* Switch: changed characters flick through others, then settle on a soft block in the
+   colour of what the change means, which fades back to plain. */
+.sw { white-space: pre; }
+.hl { border-radius: 6px; box-shadow: 0 0 0 3px transparent; transition: background-color .7s var(--ease), color .7s var(--ease), box-shadow .7s var(--ease); }
+.hl.on { background: color-mix(in srgb, var(--tone, var(--c, var(--ink))) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--c, var(--ink))) 22%, transparent); color: var(--tone, var(--c, var(--ink))); transition: none; }
+/* A project: the blocks joined by cables, in a soft frame with its name. */
+.frame { position: absolute; z-index: 0; border-radius: 32px; background: var(--sunk); pointer-events: none; display: flex; gap: var(--gap); align-items: baseline; padding: 18px 24px 0; }
+.frame .t-text { flex: none; max-width: 60%; }
+.frame .t-note { margin-left: auto; }
+svg.cables { z-index: 0; }
+.blk { z-index: 1; }
+/* On a phone, each project stacks inside its frame. */
+.phone-screen .blk.size-s, .phone-screen .blk.size-m, .phone-screen .blk.size-l { width: auto; height: auto; min-height: 168px; }
+.phone-screen .chain.framed { background: var(--sunk); border-radius: 28px; padding: 14px; }
+.chain-name { display: flex; gap: var(--gap); align-items: baseline; justify-content: space-between; padding: 0 6px 12px; }
+@media (prefers-reduced-motion: reduce) { .hl, .hl.on { transition: none; } }
