@@ -77,6 +77,14 @@ for (const id of ["f:https://issei-en.framer.website", "r:tester/issei-en", "h:t
 }
 ok((await block("h:tester/sahko").getAttribute("class")).includes("vercel"), "sahko is hosted on Vercel");
 await until(async () => (await page.locator("svg.cables .core").count()) >= 9, "cables join them");
+
+console.log("Keeping every site's tools current");
+const toolCommits = () => mock.log.commits.filter((c) => c.message.startsWith("Update Bridge's tools"));
+await until(() => toolCommits().length === 3, "each connected site gets Bridge's current workflow and tools, in one commit");
+const latestExporter = await (await fetch(base + "template/export.mjs")).text();
+ok(mock.repos.get("tester/sahko").files["tools/export.mjs"] === latestExporter, "the site's exporter is now Bridge's current one");
+ok(toolCommits().every((c) => c.files.length === 4 && c.files.includes(".github/workflows/sync.yml")), "the commit carries the workflow and the three tools");
+ok(!toolCommits().some((c) => c.repo === "tester/cms-content"), "a repository that isn't a site is left alone");
 await until(async () => (await barText()).includes("Syncing sahko"), "the bar says sahko is syncing");
 console.log("   view now:", await page.evaluate(() => document.body.dataset.view));
 await shot("03-canvas");
@@ -238,6 +246,12 @@ await page.locator('.phone-screen .blk[data-b="r:tester/issei-en"]').click();
 await until(async () => (await barText()).includes("issei-en"), "tapping a block opens it");
 await shot("11-phone");
 await page.setViewportSize({ width: 1440, height: 900 });
+
+console.log("Coming back");
+await page.reload();
+await until(async () => (await page.locator(".blk").count()) >= 11, "after a reload, still signed in");
+await wait(3000);
+ok(toolCommits().length === 3, "sites already on the current tools get no new commit");
 
 console.log("Signing out");
 await page.keyboard.press("Escape");

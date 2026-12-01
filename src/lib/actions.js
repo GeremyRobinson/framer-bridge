@@ -26,6 +26,46 @@ export function installFiles(t, config, legacy) {
 }
 const siteTemplates = () => templates(["export.mjs", "sync.yml", "project.mjs", "react.mjs"]);
 
+/** Git's id for a file's contents, so a repository's copy can be compared without downloading it. */
+async function blobSha(text) {
+  const body = new TextEncoder().encode(text);
+  const head = new TextEncoder().encode(`blob ${body.length}\0`);
+  const all = new Uint8Array(head.length + body.length);
+  all.set(head);
+  all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let latestTools;
+/** Bridge's current workflow and tools, with their Git ids. Loaded once per visit. */
+function latest() {
+  latestTools ||= siteTemplates().then(async (t) => {
+    const files = { [WORKFLOW_PATH]: t["sync.yml"], [EXPORTER_PATH]: t["export.mjs"], [PROJECT_TOOL_PATH]: t["project.mjs"], [REACT_TOOL_PATH]: t["react.mjs"] };
+    const shas = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([path, text]) => [path, await blobSha(text)])));
+    return { files, shas };
+  });
+  latestTools.catch(() => { latestTools = null; });
+  return latestTools;
+}
+
+/**
+ * Brings a site's workflow and tools up to Bridge's current versions, in one
+ * commit, when any differ. The push starts a sync, which re-exports the site
+ * with them. Legacy setups are left for reconnecting. Returns true if it updated.
+ */
+export async function updateTools(full, config) {
+  if (!config || config.legacy) return false;
+  const { files, shas } = await latest();
+  const listing = async (dir) => {
+    try { return await gh(`/repos/${full}/contents/${dir}`); } catch (err) { if (err.status === 404) return []; throw err; }
+  };
+  const have = Object.fromEntries([...(await listing("tools")), ...(await listing(".github/workflows"))].map((f) => [f.path, f.sha]));
+  const stale = Object.fromEntries(Object.entries(files).filter(([path]) => have[path] !== shas[path]));
+  if (!Object.keys(stale).length) return false;
+  await commitFiles(full, stale, `Update Bridge's tools (${Object.keys(stale).map((f) => f.split("/").pop()).join(", ")})`);
+  return true;
+}
+
 function templateReadme(full, config) {
   const name = full.split("/")[1];
   return `# ${name}

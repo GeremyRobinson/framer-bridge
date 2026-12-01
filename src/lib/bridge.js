@@ -5,7 +5,7 @@
 import * as account from "./account.js";
 import { gh, setToken, readConfig, readLinks, friendly, sleep } from "./github.js";
 import { loadStatus, loadLinkStatus, model } from "./status.js";
-import { dispatch, dispatchPull } from "./actions.js";
+import { dispatch, dispatchPull, updateTools } from "./actions.js";
 import { normalizeFramerUrl } from "./format.js";
 import { store } from "./store.js";
 
@@ -79,7 +79,7 @@ export async function signIn(token, user = null, fresh = false) {
   changed();
   refreshAll();
   pullSettings();
-  scan().catch((err) => { S.scanError = friendly(err); S.scanning = false; changed(); });
+  scan().then(updateAllTools).catch((err) => { S.scanError = friendly(err); S.scanning = false; changed(); });
   setInterval(changed, 1000); // countdowns and timers
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshAll(); });
 }
@@ -209,6 +209,30 @@ export async function scan() {
   S.scanning = false;
   S.scanned = true;
   changed();
+}
+
+/**
+ * Keeps every connected site on Bridge's current workflow and tools: any site
+ * whose copies differ gets the new ones in one commit, which re-exports it.
+ * Runs once per visit, after the scan; a site that can't be updated now
+ * (another commit landed at the same moment, say) is tried again next visit.
+ */
+let toolsChecked = false;
+export async function updateAllTools() {
+  if (toolsChecked) return;
+  toolsChecked = true;
+  const updated = [];
+  for (const p of [...S.projects.values()]) {
+    try {
+      if (await updateTools(p.full, p.config)) {
+        updated.push(p.full.split("/")[1]);
+        refreshProject(p.full);
+      }
+    } catch (err) {
+      console.warn(`Couldn't update ${p.full}'s tools`, err);
+    }
+  }
+  if (updated.length) say(`Updated Bridge's tools on ${updated.join(", ")}`, "ok");
 }
 
 /** Mark the moments that matter as they happen. */

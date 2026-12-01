@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 // An in-memory GitHub for testing Bridge in a browser. Playwright routes every request
 // to api.github.com here; the state records what the app did (commits, dispatches,
 // secrets), so tests can check it. Also answers the live sites' export reports and DNS.
 
 const iso = (minAgo) => new Date(Date.now() - minAgo * 60000).toISOString();
 const b64 = (s) => Buffer.from(s).toString("base64");
+// Git's id for a file's contents, as the contents API reports it.
+const blobSha = (s) => { const body = Buffer.from(s); return createHash("sha1").update(`blob ${body.length}\0`).update(body).digest("hex"); };
 let seq = 1000;
 
 function run(event, minAgo, outcome) {
@@ -97,7 +100,11 @@ export function createMock() {
     if ((x = rest.match(/^\/contents\/(.+)$/))) {
       const p = decodeURIComponent(x[1]);
       if (method === "PUT") { applyCommit(r, { [p]: Buffer.from(body.content, "base64").toString() }, body.message); return json(201, {}); }
-      if (!(p in r.files)) return notFound();
+      if (!(p in r.files)) {
+        // A folder: its files, with their Git ids.
+        const inside = Object.keys(r.files).filter((f) => f.startsWith(p + "/") && !f.slice(p.length + 1).includes("/"));
+        return inside.length ? json(200, inside.map((f) => ({ path: f, name: f.split("/").pop(), type: "file", sha: blobSha(r.files[f]) }))) : notFound();
+      }
       return json(200, { content: b64(r.files[p]), size: r.files[p].length });
     }
     if (rest === "/branches") return json(200, r.branches.map((name) => ({ name })));

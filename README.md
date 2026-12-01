@@ -34,6 +34,13 @@ repositories.
    writes to the repo names Framer: file names, commit messages, the README
    and the exported site itself only carry the site's own name (the exporter
    replaces the builder's name in the output; `--keep-names` turns that off).
+   The exporter also removes the builder's "Made in" badge (`--keep-badge`
+   keeps it), and the sync's export check warns if one is still in a page.
+
+   Bridge keeps these four files current on every connected site: each time
+   it opens, it compares each site's workflow and tools with its own and
+   commits any that differ in one "Update Bridge's tools" commit. That push
+   starts a sync, so the site is re-exported with the new tools straight away.
    Repos connected before this used `framer-bridge.yml`, `framer-export.mjs`
    and `.framer-bridge.json`; Bridge still reads those, and reconnecting a
    repo swaps them for the new names.
