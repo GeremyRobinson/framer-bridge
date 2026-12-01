@@ -40,8 +40,8 @@ export const Btn = ({ primary, quiet, wide, children, className, ...rest }) => (
 export const Link = ({ href, children, primary, quiet }) => (
   <a className={cx("m-btn", primary && "primary", quiet && "quiet")} href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 );
-/** A view's buttons: an even grid, two to a row, that fills the bar. row: one line (the strip). */
-export const Actions = ({ children, row }) => <div className={cx("m-actions", row && "row")}>{children}</div>;
+/** A view's buttons, each as wide as its words, side by side, wrapping when the row runs out. */
+export const Actions = ({ children }) => <div className="m-actions">{children}</div>;
 
 /** A 40px circle: close, back, add, account. */
 export const Round = ({ children, label, className, ...rest }) => (
@@ -49,10 +49,6 @@ export const Round = ({ children, label, className, ...rest }) => (
 );
 export const Close = ({ onClick, label = "Close" }) => <Round label={label} onClick={onClick}>{I.x}</Round>;
 export const Back = ({ onClick, label = "Back" }) => <Round label={label} onClick={onClick}>{I.back}</Round>;
-/** Opens and folds a view's details. */
-export const Toggle = ({ open, onClick, more = "More", less = "Less" }) => (
-  <Round label={open ? less : more} className={cx("m-toggle", open && "open")} aria-expanded={open} onClick={onClick}>{I.down}</Round>
-);
 /** A small word-button inside a line of text or at the end of a row: Save, Forget, Unlink. */
 export const Inline = ({ children, ...rest }) => <button type="button" className="m-inline" {...rest}>{children}</button>;
 
@@ -97,7 +93,7 @@ export const View = ({ head, children, className, bodyRef }) => (
 /**
  * The head of every view, one row: [lead] title note … status [extra] [close].
  * lead: a kind chip or icon; back: puts Back in the lead instead. children replace
- * the lead and title (the palette's search field).
+ * the lead and title (Home's search field).
  */
 export function Head({ lead, back, title, note, status, extra, onClose, closeLabel, children }) {
   // The note gives way first, and goes altogether rather than show a clipped word.
@@ -250,7 +246,7 @@ export const Rows = ({ items }) => (
 );
 
 /**
- * One choice in a list on the bar itself (the palette, a list of repositories): lead,
+ * One choice in a list on the bar itself (search results, a list of repositories): lead,
  * title, a note at the end, or under the title when `under`. on: highlighted.
  */
 export const Item = ({ lead, title, note, under, on, onClick, className, ...rest }) => (

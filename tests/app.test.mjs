@@ -1,7 +1,7 @@
 // Drives the built app (_site, from scripts/build-site.sh) in Chromium against the
 // in-memory GitHub in mock-github.mjs, through every feature: signing in, the canvas,
-// syncing, pausing, settings, connecting a site, linking repositories, domains,
-// unlinking, the phone layout and signing out.
+// the island's widgets and their pages, syncing, pausing, settings, connecting a site,
+// linking repositories, domains, unlinking, adding Vercel, the phone layout and signing out.
 //   sh scripts/build-site.sh && node tests/app.test.mjs [screenshot folder]
 
 import { createServer } from "node:http";
@@ -63,23 +63,30 @@ const clickBlock = async (id) => {
   if ((await page.evaluate(() => document.body.dataset.view)) !== "pill") await page.keyboard.press("Escape");
   for (let i = 0; i < 40 && (await page.locator(".island").boundingBox()).height > 60; i++) await wait(50);
   await settled();
-  const b = await block(id).boundingBox();
+  let b = await block(id).boundingBox();
+  // Off screen (the canvas flew somewhere else): fit everything in first, as you would.
+  if (b.y < 90 || b.y + 40 > page.viewportSize().height || b.x < 0 || b.x + b.width > page.viewportSize().width) { await page.keyboard.press("f"); await wait(900); await settled(); b = await block(id).boundingBox(); }
   await page.mouse.click(b.x + b.width / 2, b.y + 22);
 };
 const button = (name) => bar().getByRole("button", { name, exact: true });
-// A block's details: select it (its strip in the bar), then More.
+// A widget, by the words it starts with.
+const tile = (re) => bar().locator(".m-tile").filter({ hasText: re });
+const barView = () => page.evaluate(() => document.body.dataset.view);
+const pageIndex = () => bar().locator(".m-pdot").evaluateAll((ds) => ds.findIndex((d) => d.classList.contains("on")));
+// A block's details: select it (its widgets in the bar), then More.
 const openBlock = async (id) => {
   await clickBlock(id);
   await until(async () => (await button("More").count()) === 1, `${id}'s strip`);
   await button("More").click();
   await until(async () => (await button("Less").count()) === 1, `${id}'s details under More`);
 };
-// A new block: + in the bar, then its kind on the block itself.
+// A new block: + in the bar puts it on the canvas, and the island asks what it is.
 const newBlock = async (kind) => {
   if ((await page.evaluate(() => document.body.dataset.view)) !== "pill") { await page.keyboard.press("Escape"); await wait(300); }
   await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
   await until(async () => (await page.locator(".blk.empty").count()) === 1, "+ puts a new block on the canvas");
-  await page.locator(`.blk.empty .typebtn[aria-label="${kind}"]`).click();
+  await until(async () => (await button(kind).count()) === 1, `the island offers ${kind} as a widget`);
+  await button(kind).click();
 };
 
 console.log("Signing in");
@@ -114,12 +121,27 @@ await shot("03-canvas");
 
 console.log("A site's repository");
 await clickBlock("r:tester/issei-en");
-await until(async () => (await barText()).includes("View site") && (await barText()).includes("Sync now"), "issei-en opens as a strip: its state and what you'd do");
-ok((await page.locator(".island").boundingBox()).height < 130, "a small one");
-await button("Sync now").click();
-await until(() => mock.log.dispatches.some((d) => d.repo === "tester/issei-en" && !d.inputs), "Sync now starts the sync workflow");
+await until(async () => { const t = await barText(); return ["Sync", "Live", "Next check", "GitHub", "Deploys", "Pages", "More"].every((w) => t.includes(w)); }, "issei-en opens as widgets: sync, the live site, the next check, GitHub, deploys, pages, more");
+ok((await bar().locator(".m-tile.ink").count()) === 1 && /^Sync/.test(await bar().locator(".m-tile.ink").innerText()), "one ink widget: Sync, the thing you'd most likely do");
+ok((await tile(/^Live/).getAttribute("href")) === "https://issei-en.com/", "Live opens the site");
+ok((await tile(/^Live/).locator(".m-dot.ok").count()) === 1, "with a green light");
+ok(/\d\d:\d\d/.test(await tile(/Next check/).innerText()), "the next check counts down");
+ok((await tile(/Deploys/).locator(".w-bars i").count()) === 14, "deploys show as bars for each of the last 14 days");
+ok((await bar().locator(".m-tile.w2").count()) === 1, "deploys is a wide widget");
+await wait(800);
+const isl1 = await page.locator(".island").boundingBox();
+ok(Math.abs(isl1.width - 430) <= 1, "the island is exactly four 100px widgets wide, nothing stretched");
+ok(isl1.height > 250 && isl1.height < 300, "and two rows of them tall, under its head");
+ok((await bar().locator(".m-tile").first().boundingBox()).width === 100, "a widget is a 100px square");
+ok((await bar().locator(".m-pdot").count()) === 0, "what fits on one page has no page dots");
+await bar().getByRole("button", { name: /^Sync/ }).click();
+await until(() => mock.log.dispatches.some((d) => d.repo === "tester/issei-en" && !d.inputs), "the Sync widget starts the sync workflow");
+await until(async () => (await bar().locator(".m-tile.run").count()) === 1 && /Exporting…|Checking…/.test(await barText()), "while it runs, Sync turns amber with a running timer");
+const h0 = (await page.locator(".island").boundingBox()).height;
 await button("More").click();
 await until(async () => (await barText()).includes("Copies in"), "More opens its details, with the folder it copies in");
+await until(async () => (await page.locator(".island").boundingBox()).height > h0 + 100, "the island grows downward for them");
+ok((await bar().locator(".m-tile").count()) >= 7 && (await button("Less").getAttribute("aria-expanded")) === "true", "with the widgets still above, More now Less");
 await button("Check now").click();
 await until(() => mock.log.dispatches.some((d) => d.repo === "tester/issei-en" && d.inputs?.force === "false"), "Check now starts a check");
 await button("Pause").click();
@@ -146,9 +168,22 @@ console.log("A failing site");
 await page.keyboard.press("Escape");
 await clickBlock("r:tester/studio");
 await until(async () => (await barText()).includes("Export failed"), "studio says its export failed");
-await button("Try again").click();
-await until(() => mock.log.dispatches.some((d) => d.repo === "tester/studio"), "Try again starts a sync");
+ok((await bar().locator(".m-tile.err").count()) === 1 && /^Retry/.test(await bar().locator(".m-tile.err").innerText()), "its Sync widget is a red Retry");
+ok((await tile(/^Run log/).getAttribute("href")).startsWith("https://github.com/run/"), "and GitHub gives way to the run log");
 await shot("05-failing");
+await page.keyboard.press("Escape");
+await until(async () => (await page.locator(".island .pill").innerText()).includes("Try again"), "the pill still puts the problem first, with its fix");
+const studioRuns = () => mock.log.dispatches.filter((d) => d.repo === "tester/studio").length;
+await page.locator(".island .pill").getByRole("button", { name: "Try again" }).click();
+await until(async () => (await barView()) === "block" && (await barText()).includes("studio") && studioRuns() === 1, "Try again opens studio and starts its sync");
+await until(async () => (await bar().locator(".m-tile.run").count()) === 1, "and its Sync widget runs");
+// The new export fails too: Sync is Retry again, and Retry syncs.
+const sw = mock.repos.get("tester/studio").workflows["sync.yml"], r0 = sw.runs[0];
+Object.assign(r0, { status: "completed", conclusion: "failure" });
+sw.jobs[r0.id] = ["Check for changes", "Export", "Deploy"].map((name, i) => ({ name, status: "completed", conclusion: ["success", "failure", "skipped"][i], started_at: r0.created_at, completed_at: r0.created_at, steps: [] }));
+await until(async () => (await bar().locator(".m-tile.err").count()) === 1, "when the export fails, Sync turns into a red Retry", 12000);
+await bar().getByRole("button", { name: /^Retry/ }).click();
+await until(() => studioRuns() === 2, "Retry starts the sync again");
 
 console.log("Connecting a new site");
 await newBlock("Framer site");
@@ -197,7 +232,7 @@ await button("Cancel").click();
 
 console.log("Linking repositories");
 await clickBlock("r:tester/blog");
-await until(async () => (await barText()).includes("Copy a folder to"), "the blog block");
+await until(async () => (await button("Copy a folder to…").count()) === 1, "the blog block offers to copy a folder");
 await button("Copy a folder to…").click();
 await bar().getByRole("button", { name: /tester\/studio/ }).click();
 await until(async () => (await barText()).includes("Into folder"), "the copy step");
@@ -225,6 +260,8 @@ console.log("Domains");
 await page.keyboard.press("Escape");
 await openBlock("h:tester/sahko");
 await until(async () => (await barText()).includes("Serving at"), "the Vercel block");
+ok((await bar().locator(".m-pdot").count()) === 2, "its widgets take two pages, with dots under them");
+ok((await pageIndex()) === 0 && (await button("Less").count()) === 1, "More keeps the first page's last spot");
 await bar().locator(".m-expand").click();
 await until(async () => (await barText()).includes("Deployment has completed"), "its deploys open in place");
 await button("Add a domain").click();
@@ -237,11 +274,42 @@ await shot("09-domain");
 await page.keyboard.press("Escape");
 await openBlock("d:tester/issei-en:issei-en.com");
 await until(async () => (await barText()).includes("Points here"), "a domain that's set up says so");
+ok(/^View site/.test(await bar().locator(".m-tile.ink").innerText()) && (await tile(/^DNS/).locator(".m-dot.ok").count()) === 1, "a domain's widgets: View site, then its DNS with a green light");
 
 console.log("Activity, account, search");
 await page.keyboard.press("Escape");
 await page.keyboard.press("Control+k");
-await until(async () => (await barText()).includes("Projects") && (await barText()).includes("Add a block"), "⌘K opens the palette: projects, then actions");
+await until(async () => { const t = await barText(); return ["issei-en", "Add", "Check", "Account", "Appearance"].every((w) => t.includes(w)); }, "⌘K opens Home: a widget per project, then what you'd do anywhere");
+ok(/^Add/.test(await bar().locator(".m-tile.ink").innerText()), "Add is Home's ink widget");
+ok((await bar().locator(".m-tile.w2 .w-bars").count()) >= 2, "each project is a wide widget with its activity");
+const homeDots = await bar().locator(".m-pdot").count();
+ok(homeDots >= 2, "more projects than fit go on more pages");
+await bar().locator(".m-pdot").nth(1).click();
+await until(async () => (await pageIndex()) === 1, "tapping a dot turns the page");
+await until(async () => (await bar().locator('.m-page:not([aria-hidden="true"]) .m-tile').count()) >= 1 && !(await bar().locator('.m-page[aria-hidden="true"]').first().evaluate((el) => el.inert === false)), "only the page in view can be used");
+await page.keyboard.press("ArrowLeft");
+await until(async () => (await pageIndex()) === 0, "← goes back a page while the island has focus");
+await page.keyboard.press("ArrowRight");
+await until(async () => (await pageIndex()) === 1, "→ goes forward");
+await page.keyboard.press("ArrowLeft");
+await until(async () => (await pageIndex()) === 0, "and back");
+let vp = await bar().locator(".m-pages").boundingBox();
+await page.mouse.move(vp.x + vp.width * 0.85, vp.y + vp.height / 2); await page.mouse.down();
+await page.mouse.move(vp.x + vp.width * 0.35, vp.y + vp.height / 2 + 4, { steps: 8 }); await page.mouse.up();
+await until(async () => (await pageIndex()) === 1, "swiping left turns the page");
+ok((await barView()) === "home", "and the swipe doesn't tap the widget under it");
+vp = await bar().locator(".m-pages").boundingBox();
+await page.mouse.move(vp.x + vp.width * 0.5, vp.y + vp.height / 2);
+await page.mouse.wheel(-120, 0);
+await until(async () => (await pageIndex()) === 0, "a sideways trackpad scroll turns it back");
+const isl2 = await page.locator(".island").boundingBox();
+ok(isl2.height < 52 + 2 * 106 + 40, "the island is one page tall");
+await button("Dark appearance").click();
+await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark", "Appearance switches to dark");
+await button("Light appearance").click();
+await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === "light", "and back to light");
+await bar().locator('input[aria-label="Search"]').fill("sahk");
+await until(async () => (await bar().locator(".pal-item").count()) >= 2 && (await bar().locator(".m-grid").count()) === 0, "typing turns the widgets into a list");
 await bar().locator('input[aria-label="Search"]').fill("blog");
 await until(async () => (await barText()).includes("blog"), "search finds blocks");
 await bar().locator('input[aria-label="Search"]').fill("sahko.fi");
@@ -271,6 +339,7 @@ await until(async () => (await block("r:tester/othello").innerText()).includes("
 await until(async () => (await page.locator(".frame").allInnerTexts()).some((t) => t.includes("othello") && t.includes("3 systems")), "the project is named above its blocks");
 ok((await page.locator(".frame").first().evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgba(0, 0, 0, 0)", "with no box around them");
 await until(async () => (await barText()).includes("Add its Supabase"), "it noticed the repository uses Supabase, and offers to add it");
+ok(/^GitHub/.test(await bar().locator(".m-tile.ink").innerText()) && (await barText()).includes("0.26.1") && (await barText()).includes("Vercel"), "a plain repository's widgets: GitHub, its version, where it's hosted");
 await button("Add its Supabase").click();
 await until(async () => (await barText()).includes("access token"), "Supabase asks for a token first");
 await bar().locator('input[name="supabase-token"]').fill("sbp_test_token");
@@ -281,6 +350,10 @@ ok(names.findIndex((t) => t.includes("Othello")) < names.findIndex((t) => t.incl
 await bar().getByRole("button", { name: /Othello/ }).click();
 const S_ID = "s:pjfutoiztuslvqartxnb";
 await until(async () => (await block(S_ID).innerText()).includes("456"), "the Supabase block shows how many people use it");
+await until(async () => /^Healthy/.test(await bar().locator(".m-tile.ink").innerText()), "its ink widget says it's healthy");
+ok((await tile(/People/).locator(".w-spark").count()) === 1 && (await tile(/People/).innerText()).includes("456"), "People: the count, and a spark of it over two weeks");
+ok((await tile(/Database/).locator(".w-meter").count()) === 1, "Database: its size against the plan's, as a meter");
+ok((await tile(/Jobs today/).innerText()).includes("312/312"), "and the jobs that ran today");
 await until(async () => (await block(S_ID).innerText()).includes("312 of 312 ran today"), "and what it's used for, scheduled jobs included");
 await until(async () => (await page.locator("svg.cables .core.k-data").count()) === 1, "a pink cable carries its data to the Vercel block");
 await button("More").click();
@@ -309,6 +382,7 @@ ok(pillInner.width <= pillBox.width + 1, "the problem fits in the pill");
 mock.supa.down = false;
 await page.locator(".island .pill").getByRole("button", { name: "Look", exact: true }).click();
 await until(async () => (await barText()).includes("Not answering"), "Look opens the Supabase block");
+ok((await bar().locator(".m-impact").innerText()).includes("Online play and This week stop"), "under its widgets, what stops while it's down");
 await button("Check now").click();
 await until(async () => !(await block(S_ID).getAttribute("class")).includes("err-c") && !(await block("h:tester/othello").getAttribute("class")).includes("warn-c"), "and it all clears when it's back");
 // Anything connects to anything: a cable Bridge doesn't act on is kept as drawn.
@@ -332,6 +406,37 @@ await page.locator(".island .pill").getByRole("button", { name: "Add a block" })
 await until(async () => (await page.locator(".blk.empty").count()) === 1, "+ makes an empty block");
 const eb = await page.locator(".blk.empty").boundingBox();
 ok(Math.abs(eb.x + eb.width / 2 - 720) < 360 && eb.y > 0 && eb.y < 900, "in the middle of what's on screen");
+await page.keyboard.press("Escape");
+
+console.log("Adding Vercel");
+// Without a token: pick the repository, and Bridge looks for its Vercel deploys on GitHub.
+await newBlock("Vercel");
+await until(async () => (await barText()).includes("Pick the repository Vercel deploys"), "without a Vercel token, Vercel lists your repositories");
+ok((await bar().getByRole("button", { name: /tester\/othello/ }).innerText()).includes("On the canvas"), "saying which are on the canvas already");
+await bar().getByRole("button", { name: /tester\/notes/ }).click();
+await until(async () => (await block("r:tester/notes").count()) === 1, "picking one adds its repository to the canvas");
+await until(async () => (await barText()).includes("No Vercel deploys found for notes"), "and says plainly when it has no Vercel deploys");
+await shot("14-vercel-none");
+// With a token: your Vercel projects.
+await bar().locator('input[name="vercel-token"]').fill(mock.vercel.token);
+await bar().locator('input[name="vercel-token"]').press("Enter");
+await until(async () => (await barText()).includes("Next.js · tester/margin"), "with a Vercel token, it lists your Vercel projects and their repositories");
+ok(mock.log.vercel.includes("/v9/projects"), "asking Vercel for them");
+ok((await bar().getByRole("button", { name: /^sahko/ }).innerText()).includes("on the canvas"), "sahko is marked as on the canvas");
+await shot("15-vercel-projects");
+await bar().getByRole("button", { name: /^sahko/ }).click();
+await until(async () => (await barView()) === "block" && (await barText()).includes("On Vercel") && (await barText()).includes("sahko"), "a project already on the canvas flies to its Vercel block");
+await newBlock("Vercel");
+await until(async () => (await bar().getByRole("button", { name: /^margin/ }).count()) === 1, "the projects again");
+await bar().getByRole("button", { name: /^margin/ }).click();
+await until(async () => (await block("r:tester/margin").count()) === 1 && (await block("h:tester/margin").count()) === 1, "picking a new one adds its repository, and its Vercel block comes with it");
+await until(async () => (await page.locator('svg.cables .core.k-code').count()) >= 3 && (await barView()) === "block" && (await barText()).includes("On Vercel") && (await barText()).includes("margin"), "joined by a cable, with the island on its Vercel block");
+await until(async () => /Deploys, 14 days\s*2\b/.test(await tile(/Deploys, 14 days/).innerText()), "showing its two deploys");
+await shot("16-vercel-added");
+await page.keyboard.press("Escape");
+await page.locator(".island .pill").getByRole("button", { name: "Account" }).click();
+await bar().getByRole("button", { name: "Forget" }).first().click();
+await until(async () => (await bar().locator('input[name="vercel-token"]').count()) === 1, "the Vercel token can be forgotten again");
 await page.keyboard.press("Escape");
 
 console.log("Moving and tying");
@@ -407,7 +512,33 @@ await until(async () => (await page.locator(".phone-screen .chain").count()) >= 
 ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, "nothing spills sideways");
 await page.locator('.phone-screen .blk[data-b="r:tester/issei-en"]').click();
 await until(async () => (await barText()).includes("issei-en"), "tapping a block opens it");
+// The island fits the window: four widgets across, smaller, ~10px from each side.
+const fits = (W) => page.evaluate((W) => {
+  const isl = document.querySelector(".island").getBoundingClientRect();
+  const t = document.querySelector(".island .inner:not(.leave) .m-tile").getBoundingClientRect();
+  const cut = [...document.querySelectorAll('.island .inner:not(.leave) .m-page:not([aria-hidden="true"]) .m-tile')].some((el) => {
+    const r = el.getBoundingClientRect();
+    return [...el.querySelectorAll(".val, .lab, .hd, .chart")].some((c) => { const q = c.getBoundingClientRect(); return q.width && (q.right > r.right + 0.5 || q.bottom > r.bottom + 0.5); });
+  });
+  return { left: isl.left, right: W - isl.right, t: t.width, cut, scroll: document.documentElement.scrollWidth };
+}, W);
+await wait(800);
+let f = await fits(390);
+ok(f.left >= 9 && f.right >= 9 && f.t >= 80 && f.t < 100, `at 390 wide the island fits, ${Math.round(f.left)}px from each side, its widgets ${Math.round(f.t)}px`);
+ok(!f.cut && f.scroll <= 390, "nothing in a widget spills, and nothing spills sideways");
 await shot("11-phone");
+await page.keyboard.press("Escape");
+await page.setViewportSize({ width: 320, height: 568 });
+await page.locator('.phone-screen .blk[data-b="s:pjfutoiztuslvqartxnb"]').click();
+await until(async () => (await barText()).includes("People"), "at 320 wide, a block opens too");
+await wait(800);
+f = await fits(320);
+ok(f.left >= 9 && f.right >= 9 && f.t >= 60, `at 320 the island still fits, its widgets ${Math.round(f.t)}px`);
+ok(!f.cut && f.scroll <= 320, "and nothing spills out of a widget or the window");
+await bar().locator(".m-pdot").nth(1).click();
+await until(async () => (await pageIndex()) === 1, "pages turn on a phone too");
+await shot("11-phone-320");
+await page.keyboard.press("Escape");
 await page.setViewportSize({ width: 1440, height: 900 });
 
 console.log("Coming back");

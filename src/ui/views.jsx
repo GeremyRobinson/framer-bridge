@@ -9,7 +9,7 @@ import {
 import { model, activityItems, linkActivity, linkState, liveUrl, onVercel, vercelImportUrl, pub } from "../lib/status.js";
 import { connectSite, createLink, checkLink, saveSettings, setPaused, unlink } from "../lib/actions.js";
 import { gh, secretNames, friendly, SECRET } from "../lib/github.js";
-import { checkDomain, addDomains, removeDomain, framerDomain, listDomains, hasVercelToken, setVercelToken, domainError } from "../lib/domains.js";
+import { checkDomain, addDomains, removeDomain, framerDomain, listDomains, hasVercelToken, setVercelToken, domainError, vercelApi } from "../lib/domains.js";
 import { KINDS, CATS, cableKind, domainChecks } from "../lib/graph.js";
 import { ago, clock, host, nextCheck, normalizeFramerUrl, normalizeDomain, suggestName, dayFmt, secs } from "../lib/format.js";
 import { store } from "../lib/store.js";
@@ -20,11 +20,12 @@ import {
 import { I, kindIcon } from "./icons.jsx";
 import { Chip } from "./Widgets.jsx";
 import { SizePicker, SupabaseConnect, SupabasePick, SupabaseBlock, RepoFacts, PlainHost, PlainDomain } from "./systemViews.jsx";
-import { AddPill } from "./bar.jsx";
+import { Kinds } from "./controls.jsx";
+import { loadRepo } from "../lib/systems.js";
 
 const countdown = () => clock((nextCheck() - Date.now()) / 1000);
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
-/** A view's head with Back (to the palette, unless onBack) and Close. */
+/** A view's head with Back (to Home, unless onBack) and Close. */
 const BackHead = ({ title, note, onBack, nav }) => <Head back={onBack || nav.home} title={title} note={note} onClose={nav.close} />;
 /** The head while a long action runs: its progress in the lead, and Hide. */
 const RunHead = ({ title, state, nav }) => (
@@ -101,7 +102,7 @@ function VercelConnect() {
 
 // ------------------------------------------------------------------ one block
 
-/** Everything about a block, for More in the bar's strip. */
+/** Everything about a block, for More under its widgets. */
 export function BlockDetails({ b, g, ui, nav }) {
   const plain = b.plain;
   const body = {
@@ -421,6 +422,7 @@ function DomainBlock({ b, g, nav }) {
 
 // ------------------------------------------------------------------ making a new block
 
+const KIND_ORDER = ["framer", "repo", "vercel", "supabase", "domain"];
 /** What a new block can be, given what its cable comes from. */
 export function allowedFor(from) {
   const any = ["framer", "repo", "supabase"];
@@ -439,18 +441,15 @@ export function Choose({ ui, nav, g, phone }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const back = kind && allowed.length > 1 ? () => setKind(null) : nav.cancelNew;
-  // On the canvas the new block itself offers its kinds; the bar only waits.
-  if (!kind && !phone) return <AddPill nav={nav} />;
+  // What it can be, as widgets. Vercel comes in through its repository.
   if (!kind) {
+    const kinds = KIND_ORDER.filter((t) => allowed.includes(t) || (t === "vercel" && !from && allowed.includes("repo")));
+    return <Kinds kinds={kinds} from={from} nav={nav} onPick={(t) => nav.pickKind(t)} />;
+  }
+  if (kind === "vercel") {
     return (
-      <View head={<BackHead title="New block" note={from && `From ${from.name}`} onBack={nav.cancelNew} nav={nav} />}>
-        {from && <Note>What should {from.name} connect to?</Note>}
-        <div className="m-list">
-          {allowed.map((t) => (
-            <Item key={t} under lead={<span className={`c-${KINDS[t].cat}`}><Chip type={t} /></span>} title={KINDS[t].name} note={KINDS[t].what} onClick={() => setKind(t)} />
-          ))}
-        </div>
-        {!from && <Note>Hosting and domains come from a repository: Bridge finds where a repository is hosted, or connect a site to one, then drag from its blocks.</Note>}
+      <View head={<BackHead title="Vercel" note={hasVercelToken() ? "Your projects" : "New block"} onBack={back} nav={nav} />}>
+        <VercelPick g={g} nav={nav} />
       </View>
     );
   }
@@ -519,6 +518,89 @@ function DomainSuggest({ p, onPick }) {
   useEffect(() => { if (p) framerDomain(p, []).then(setD, () => {}); }, [p?.full]);
   if (!d) return null;
   return <Note>The Framer site is published on {d[0]}. <Inline onClick={() => onPick(d[0])}>Use it</Inline></Note>;
+}
+
+const FRAMEWORKS = { nextjs: "Next.js", vite: "Vite", astro: "Astro", remix: "Remix", sveltekit: "SvelteKit", "sveltekit-1": "SvelteKit", nuxtjs: "Nuxt", gatsby: "Gatsby", "create-react-app": "React" };
+/** A Vercel project's GitHub repository, as GitHub spells it. */
+function repoOf(p) {
+  const l = p.link;
+  if (!l || l.type !== "github" || !l.repo) return null;
+  const full = l.repo.includes("/") ? l.repo : l.org ? `${l.org}/${l.repo}` : null;
+  return full && (S.allRepos.find((r) => r.full_name.toLowerCase() === full.toLowerCase())?.full_name || full);
+}
+
+/**
+ * A Vercel block: Bridge adds the project's GitHub repository, and its Vercel block comes
+ * with it from the deploys GitHub records. With a Vercel token it lists your Vercel
+ * projects; without one, your repositories.
+ */
+function VercelPick({ g, nav }) {
+  const token = hasVercelToken();
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(null);
+  const [none, setNone] = useState(null);
+  useEffect(() => {
+    if (!token) return;
+    setList(null); setErr("");
+    vercelApi("/v9/projects?limit=100").then((r) => setList(r.projects || []), (e) => { setList([]); setErr(e.status === 401 || e.status === 403 ? "Vercel refused the token. Forget it in Account and paste a new one." : e.message); });
+  }, [token]);
+  const there = (full) => g.blocks.get(`h:${full}`) || g.blocks.get(`r:${full}`);
+  const add = async (full, label) => {
+    const b = there(full);
+    if (b) { say(`${label} is already on the canvas`, ""); return nav.block(b.id, true); }
+    setBusy(full); setNone(null);
+    addRepoSource(full);
+    const info = await loadRepo(full);
+    setBusy(null);
+    if (info.err) { say(`Couldn't read ${full} on GitHub`, "err"); return nav.block(`r:${full}`, true); }
+    if (info.host === "vercel") { say(`Added ${label}: its repository and Vercel, joined`); return nav.block(`h:${full}`, true); }
+    // Nothing on Vercel: say so plainly, here, with the repository it added.
+    setNone({ full, label, pages: info.host === "pages" });
+  };
+  const noDeploys = none && (
+    <Callout st="" title={`No Vercel deploys found for ${none.label}`}
+      more={<p className="t-note"><Inline onClick={() => nav.block(none.pages ? `h:${none.full}` : `r:${none.full}`, true)}>Open {none.pages ? "its GitHub Pages" : "the repository"}</Inline></p>}>
+      {none.pages ? "It's hosted on GitHub Pages instead. " : ""}Its repository is on the canvas now; its Vercel block appears once GitHub records a production deploy from Vercel.
+    </Callout>
+  );
+  const query = q.trim().toLowerCase();
+  if (token) {
+    const shown = (list || []).filter((p) => !query || `${p.name} ${repoOf(p) || ""}`.toLowerCase().includes(query));
+    return (
+      <>
+        <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your Vercel projects" autoFocus label="Search your Vercel projects" />
+        <div className="m-list">
+          {!list && <Note>Loading your Vercel projects…</Note>}
+          {shown.map((p) => {
+            const full = repoOf(p);
+            return (
+              <Item key={p.id || p.name} under lead={<span className="c-host"><Chip type="vercel" /></span>} title={p.name}
+                note={busy && busy === full ? "Adding…" : [FRAMEWORKS[p.framework] || null, full || "Not connected to GitHub", full && there(full) && "on the canvas"].filter(Boolean).join(" · ")}
+                onClick={() => (full ? add(full, p.name) : setErr(`${p.name} isn't connected to a GitHub repository on Vercel, so Bridge can't follow its deploys.`))} />
+            );
+          })}
+          {list && !list.length && !err && <Note>No projects on this Vercel account.</Note>}
+        </div>
+        {noDeploys}
+        <Err>{err}</Err>
+        <Note>From your Vercel account. Bridge adds the project's repository; its Vercel block comes from the deploys GitHub records.</Note>
+      </>
+    );
+  }
+  const repos = S.allRepos.filter((r) => !query || r.full_name.toLowerCase().includes(query));
+  return (
+    <>
+      {noDeploys || <Note>Pick the repository Vercel deploys. Bridge finds its Vercel deploys on GitHub, or connect Vercel to list your projects.</Note>}
+      <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
+      <div className="m-list">
+        {repos.slice(0, 30).map((r) => <Pick key={r.id || r.full_name} icon={I.repo} note={busy === r.full_name ? "Adding…" : there(r.full_name) ? "On the canvas" : r.private ? "Private" : "Public"} onClick={() => add(r.full_name, r.full_name.split("/")[1])}>{r.full_name}</Pick>)}
+        {!S.allRepos.length && <Note>{S.scanning ? "Loading your repositories…" : "No repositories found."}</Note>}
+      </div>
+      <VercelConnect />
+    </>
+  );
 }
 
 /** Connect a published site to a repository: the details, then the steps as they run. */

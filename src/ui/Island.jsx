@@ -25,7 +25,7 @@ export function Island({ viewKey, width, children, center }) {
   const shownWidth = useRef(width);
 
   // A new view goes in during this same render, not after it: what you type straight
-  // after ⌘K lands in the palette's field instead of in front of it. The old view keeps
+  // after ⌘K lands in Home's search field instead of in front of it. The old view keeps
   // what it last showed while it fades.
   const [key, setKey] = useState(viewKey);
   if (key !== viewKey) {
@@ -63,7 +63,10 @@ export function Island({ viewKey, width, children, center }) {
 
   const open = width !== "fit";
   return (
-    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}>
+    // It clips what it shows, and never scrolls: focusing something below its edge while
+    // it springs open would otherwise slide the view up under the head.
+    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}
+      onScroll={(e) => { const el = e.currentTarget; if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }}>
       {layers.map((l) => {
         const isCur = l.state !== "out";
         return (

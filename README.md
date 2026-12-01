@@ -153,8 +153,9 @@ fling keeps gliding), pinch to zoom, and hold a finger still to start tying cabl
 Tablets get the same canvas; only phones (600px wide or less) stack each project's
 blocks, one under another.
 
-Everything else lives in the bar at the top, which stays small and grows only as
-much as the moment needs:
+Everything else lives in the bar at the top, the island. At rest it's a pill; opened,
+it shows a handful of live widgets on one grid, like Control Center, and grows from
+the pill to fit exactly the widgets it holds:
 
 - **The pill** (52px) sums up every project: how many, "all up", and a dot per
   project in its health colour. Tap a dot and the canvas flies to that project. Now
@@ -162,16 +163,33 @@ much as the moment needs:
 - **Problems come first.** A failed export, a failed deploy or a Supabase project
   that stopped answering takes the pill with its fix (Try again, Look), ahead of any
   routine sync. Two or more step through with "1 of 2".
-- **The strip** (about 100px): select a block and the bar shows its name, its state
-  and the three things you'd most likely do, the first one filled (Sync now, View
-  site, GitHub). The canvas brings the block into view just under the bar. **More**
-  opens everything else about it: a repository's Overview, Pipeline, Activity and
+- **Widgets.** Each shows one live thing and does one thing when tapped: Sync (amber
+  with a running timer while it runs, a red Retry when the export failed), Live, the
+  next check counting down, deploys this fortnight as bars, a Supabase project's
+  people and database. The dark one is what you'd most likely do. Tiles are 100px
+  squares, wide or big, 6px apart; on a narrow phone they shrink (to about 67px at
+  320px wide) so the island keeps 10px from each side, always four across.
+- **Pages.** When a view's widgets don't fit two rows (one in a short window) they
+  split into pages: swipe or drag sideways, scroll sideways on a trackpad, press
+  ← → while the island has focus, or tap the dots under the grid. More always keeps
+  the first page's last spot.
+- **A block**: select one and the island shows its name, its state and its widgets,
+  per kind. The canvas brings the block into view just under it. **More** opens
+  everything else under the widgets: a repository's Overview, Pipeline, Activity and
   Settings, a domain's records, a Supabase project's uses, the widget size.
-- **⌘K** (or the search button) opens a palette: what needs a look, your projects,
-  then actions. Type to find any block or action, arrow keys to move, Enter to go.
+- **Home** (tap the pill, or ⌘K): a widget per project with its last week of
+  activity, problems first, then Add, Check every site, Account and Appearance.
+  Type to turn it into a list of every block and action, arrow keys to move, Enter
+  to go.
 - **A new block starts on the canvas**: + puts a dashed block with a plus in the
-  nearest clear spot to the middle of the screen. Pick its kind on the block; the
-  bar only asks what it must (which repository, which Supabase project, which address).
+  nearest clear spot to the middle of the screen, and the island asks what it is:
+  Framer site, GitHub, Vercel or Supabase. Then it only asks what it must (which
+  repository, which Supabase project, which address).
+- **Vercel**: with a Vercel token saved (Account), it lists your Vercel projects;
+  picking one adds its GitHub repository, and its Vercel block comes with it from the
+  deploys GitHub records. Without a token, pick the repository instead; Bridge says
+  plainly when it finds no Vercel deploys for it. A project already on the canvas
+  flies to its block.
 
 A site's repository on the canvas shows four lights:
 
@@ -201,13 +219,16 @@ A failed export never replaces the live site: the last good version stays up.
 The app is React, built with Vite. `src/lib/` holds everything that talks to
 GitHub and Supabase (no React in it; `systems.js` reads repositories, deploys and
 Supabase); `src/ui/` holds the masters (`masters.jsx` and the widget masters in
-`Widgets.jsx`: chip, switching figure, bars, spark, meter, use row), the bar
-(`Island.jsx`, `bar.jsx`, `views.jsx`, `systemViews.jsx`) and the canvas (`Canvas.jsx`).
+`Widgets.jsx`: chip, switching figure, bars, spark, meter, use row, and the island's
+`Tile` and paged `Grid` in `tiles.jsx`), the bar (`Island.jsx`, `bar.jsx` for the pill,
+`controls.jsx` for Home and each block's widgets, `views.jsx`, `systemViews.jsx`) and
+the canvas (`Canvas.jsx`).
 Type comes in three sizes, set in `src/styles.css`. The bar has one geometry, also
 tokens there: 6px padding and gap, 40px controls and rows, a 26px corner at every
 size, so everything inside it is concentric; every row starts with a 40px lead slot,
 so text always starts at the same place. Every opened view is a `View` (a `Head` that
-stays put, a body that scrolls) built from cards, rows and an `Actions` grid.
+stays put, a body that scrolls) built from widgets on a `Grid`, cards, rows and
+`Actions`.
 `api/supabase.js` is the one server function, run by Vercel.
 
 ```sh
@@ -217,10 +238,11 @@ sh scripts/build-site.sh && npm test   # builds _site, then tests it in Chromium
 ```
 
 `npm test` drives the built app against an in-memory GitHub
-(`tests/mock-github.mjs`) through every feature: signing in, syncing, pausing,
+(`tests/mock-github.mjs`, which also answers Vercel's API) through every feature:
+signing in, the island's widgets and pages, adding Vercel, syncing, pausing,
 settings, connecting a site, linking and unlinking repositories, domains, a project
 on Vercel with Supabase (and Supabase going down), drawn cables, widget sizes, the
-tablet and phone layouts and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
+tablet and phone layouts (390 and 320 wide) and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
 it also copies `template/` (the files Bridge installs in a repository) into the site.
 
 ## Font

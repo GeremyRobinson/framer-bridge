@@ -68,13 +68,33 @@ export function createMock() {
         { id: 899, environment: "Production", created_at: iso(60 * 24 * 3), sha: "b461c36cccc", state: "failure", url: "" },
       ],
     })],
+    // On Vercel too, not on the canvas yet: a Next.js app Vercel deploys from GitHub.
+    ["tester/margin", repo("margin", {
+      private: true, age: 700,
+      files: { "package.json": JSON.stringify({ name: "margin", version: "1.4.0", dependencies: { next: "15" } }) },
+      deployments: [
+        { id: 951, environment: "Production", created_at: iso(60 * 5), sha: "9f1e2d3aaaa", state: "success", url: "https://margin.vercel.app" },
+        { id: 950, environment: "Production", created_at: iso(60 * 30), sha: "1a2b3c4bbbb", state: "success", url: "https://margin-old.vercel.app" },
+      ],
+    })],
+    // Notes for yourself: no hosting at all.
+    ["tester/notes", repo("notes", { files: { "README.md": "# notes" }, age: 800 })],
   ]);
+  // Vercel, for a browser that has saved a Vercel token: the account's projects.
+  const vercel = {
+    token: "vercel_test",
+    projects: [
+      { id: "prj_margin", name: "margin", framework: "nextjs", link: { type: "github", org: "tester", repo: "margin", repoOwnerId: 7 } },
+      { id: "prj_sahko", name: "sahko", framework: null, link: { type: "github", org: "tester", repo: "sahko", repoOwnerId: 7 } },
+      { id: "prj_scratch", name: "scratch", framework: "vite" },
+    ],
+  };
   const reports = {
     "https://issei-en.com/": { pages: Array(14).fill("/"), files: 212, mode: "static", exportedAt: iso(45), publish: { publishedAt: iso(120), build: "b4f21c", cmsCollections: 2 } },
     "https://sahko.vercel.app/": { pages: Array(6).fill("/"), files: 88, mode: "static", exportedAt: iso(60), publish: { publishedAt: iso(1500), build: "a90e3d", cmsCollections: 0 } },
     "https://tester.github.io/studio/": { pages: Array(9).fill("/"), files: 140, mode: "static", exportedAt: iso(300), publish: { publishedAt: iso(12), build: "7c11b0", cmsCollections: 1 } },
   };
-  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [] };
+  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [], vercel: [] };
   const trees = new Map();
 
   const json = (status, body) => ({ status, contentType: "application/json", body: body === undefined ? "" : JSON.stringify(body) });
@@ -213,8 +233,22 @@ export function createMock() {
       if (op === "usage") return reply(200, p.usage);
       return reply(400, { message: "Unknown request." });
     });
-    // Nothing else leaves the test (Supabase, Vercel, fonts).
-    await context.route(/supabase\.co|api\.vercel\.com/, (route) => route.fulfill({ status: 503, body: "" }));
+    // Vercel's API: who you are and your projects; anything else isn't there.
+    await context.route("https://api.vercel.com/**", (route) => {
+      const u = new URL(route.request().url());
+      const reply = (status, body) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
+      log.vercel.push(u.pathname);
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE" } });
+      if (route.request().headers().authorization !== `Bearer ${vercel.token}`) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
+      if (u.pathname === "/v2/user") return reply(200, { user: { username: "tester", defaultTeamId: null } });
+      if (u.pathname === "/v9/projects") return reply(200, { projects: vercel.projects, pagination: { count: vercel.projects.length } });
+      // A domain's records on Vercel, and a project's domains (none added there yet).
+      if (/^\/v6\/domains\/[^/]+\/config$/.test(u.pathname)) return reply(200, { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ["76.76.21.21"] }], recommendedCNAME: [{ rank: 1, value: "cname.vercel-dns.com." }] });
+      if (/^\/v9\/projects\/[^/]+\/domains$/.test(u.pathname)) return reply(200, { domains: [] });
+      return reply(404, { error: { code: "not_found", message: "Not found" } });
+    });
+    // Nothing else leaves the test (Supabase, fonts).
+    await context.route(/supabase\.co/, (route) => route.fulfill({ status: 503, body: "" }));
   }
 
   const supa = {
@@ -226,5 +260,5 @@ export function createMock() {
         usage: { users: 1, anon: 0, active7: 1, new7: 0, daily: Array(14).fill(1), providers: ["github"], dbBytes: 11e6, tables: 1, functions: 0, realtime: 0, buckets: 0, cron: false, jobs: null, edge: 0 } },
     ],
   };
-  return { repos, log, install, supa };
+  return { repos, log, install, supa, vercel };
 }

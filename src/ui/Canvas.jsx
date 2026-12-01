@@ -12,18 +12,15 @@ import { KINDS, canLink, layout, frames, components, portKind, cableKind, sizeOf
 import { store } from "../lib/store.js";
 import { Dot, Btn } from "./masters.jsx";
 import { Face } from "./Widgets.jsx";
-import { I, kindIcon } from "./icons.jsx";
 
 /** A block on the canvas: its widget face at its size, and dots on its sides to connect it. */
-export function Block({ b, x, y, sel, empty, allowed, onType, style, extra = "" }) {
+export function Block({ b, x, y, sel, empty, style, extra = "" }) {
+  // A new block waiting for its kind, which the bar asks for.
   if (empty) {
     return (
       <div className="blk empty" data-b={b.id} style={{ left: x, top: y, ...style }}>
         <span className="plus t-figure" aria-hidden="true">+</span>
         <p className="t-note">New block</p>
-        <div className="types">
-          {allowed.map((t) => <button key={t} type="button" className="typebtn" title={KINDS[t].name} aria-label={KINDS[t].name} onClick={() => onType(t)}>{kindIcon(t)}</button>)}
-        </div>
       </div>
     );
   }
@@ -100,7 +97,7 @@ export function Canvas({ g, ui, nav, out }) {
   }, [bounds]);
   useLayoutEffect(() => { if (!touched.current) fit(); }, [fit, all.length]);
 
-  // Picking a block from the bar (a project's dot, the palette, a problem) flies it into
+  // Picking a block from the bar (a project's dot or widget, a search result, a problem) flies it into
   // view, just under the bar, at a size you can read.
   const [flying, setFlying] = useState(false);
   const flyTo = useCallback((id) => {
@@ -214,7 +211,6 @@ export function Canvas({ g, ui, nav, out }) {
     if (e.button !== 0) return;
     const outPort = e.target.closest("[data-out]");
     const blk = e.target.closest(".blk");
-    if (e.target.closest(".typebtn")) return;
     if (outPort) {
       e.preventDefault(); e.stopPropagation();
       const from = g.blocks.get(outPort.dataset.out);
@@ -350,7 +346,7 @@ export function Canvas({ g, ui, nav, out }) {
             const moving = drag?.id === b.id;
             return <Block key={b.id} b={b} x={p.x} y={p.y} sel={ui.sel === b.id} extra={cls} style={moving ? { transition: "none", zIndex: 5, cursor: "grabbing", boxShadow: "var(--shadow)" } : undefined} />;
           })}
-          {pending && <Block b={{ id: pending.id }} x={pos[pending.id].x} y={pos[pending.id].y} empty allowed={pending.allowed} onType={(t) => nav.pickKind(t)} />}
+          {pending && <Block b={{ id: pending.id }} x={pos[pending.id].x} y={pos[pending.id].y} empty />}
         </div>
       </div>
       {!all.length && !pending && (

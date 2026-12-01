@@ -114,18 +114,14 @@ a { color: inherit; }
 .m-btn.quiet:hover { background: var(--surface); color: var(--ink); }
 .m-btn.wide { display: block; width: 100%; }
 .m-btn svg { width: 18px; height: 18px; margin: -3px 10px 0 0; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-/* Actions: a view's buttons, two to a row and sharing it; a button whose words need more
-   than half the row takes what it needs, up to the whole row, so labels never get cut. */
+/* Actions: a view's buttons, each as wide as its words, side by side from the left and
+   wrapping when the row runs out. Never stretched to fill the bar. */
 .m-actions { display: flex; flex-wrap: wrap; gap: var(--p); }
-.m-actions > * { flex: 1 1 auto; min-width: calc(50% - var(--p) / 2); max-width: 100%; }
-/* row: one line that fills the bar (the strip); wraps only when the words can't fit. */
-.m-actions.row { display: flex; flex-wrap: wrap; }
-.m-actions.row > * { flex: 1 1 0; min-width: max-content; }
+.m-actions > * { flex: none; max-width: 100%; }
 /* Round: a 40px circle (close, back, more, add, account). */
 .m-round { width: var(--h); height: var(--h); border-radius: 50%; border: 0; padding: 0; background: var(--surface); display: grid; place-items: center; flex: none; cursor: pointer; color: var(--muted); transition: background-color .15s, color .15s; }
 .m-round:hover { background: var(--raised); color: var(--ink); }
 .m-round svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--spring); }
-.m-toggle.open svg { transform: rotate(180deg); }
 /* Inline: a word-button in a line of text or at a row's end: 28px, radius --r-sm. */
 .m-inline { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: var(--note); line-height: var(--note-lh); white-space: nowrap; cursor: pointer; vertical-align: middle; transition: background-color .15s; }
 .m-inline:hover { background: var(--raised); }
@@ -158,9 +154,12 @@ a { color: inherit; }
 .m-headrow > .fill { flex: 1 1 0; min-width: 0; }
 .m-status { display: inline-flex; align-items: center; gap: var(--gap); white-space: nowrap; flex: none; color: var(--muted); }
 .m-headrow > .m-status { margin-right: 4px; }
+/* In a head the kind's chip fills the lead slot. */
+.m-headrow > .m-lead > .w-chip { width: var(--h); height: var(--h); }
+.m-headrow > .m-lead > .w-chip svg { width: 18px; height: 18px; }
 /* Field: a 40px text field with an icon in its lead slot. */
 .m-field { flex: 1; display: flex; align-items: center; height: var(--h); min-width: 0; padding-right: var(--inset); background: var(--surface); border-radius: var(--r-in); cursor: text; }
-.m-field input { flex: 1; min-width: 0; height: 100%; margin-left: var(--p); border: 0; outline: 0; background: none; padding: 0; }
+.m-field input { flex: 1; min-width: 0; height: 100%; margin-left: var(--p); border: 0; outline: 0; background: none; padding: 0; text-overflow: ellipsis; }
 .m-field input::placeholder { color: var(--muted); }
 .m-field .m-lead svg { width: 16px; height: 16px; stroke-width: 1.5; }
 
@@ -232,16 +231,17 @@ a { color: inherit; }
 .m-switch[aria-pressed="true"] { background: var(--ok); }
 .m-switch[aria-pressed="true"]::after { transform: translateX(18px); }
 
-/* Item: one choice in a list on the bar itself (the palette, repositories, kinds).
+/* Item: one choice in a list on the bar itself (search results, repositories, projects).
    40px, radius --r-in, the same columns; highlighted, it's a surface. */
 .m-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 .m-item { display: flex; align-items: center; gap: var(--p); width: 100%; min-height: var(--h); padding: 0 var(--inset) 0 0; border: 0; border-radius: var(--r-in); background: none; color: inherit; text-align: left; cursor: pointer; transition: background-color .12s; }
 .m-item:hover, .m-item.on { background: var(--surface); }
 .m-item > .t-text { flex: 1; }
-.m-item > .end { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--gap); white-space: nowrap; }
+.m-item > .end { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 60%; display: inline-flex; align-items: center; gap: var(--gap); white-space: nowrap; overflow: hidden; }
 .m-item.two { padding-top: 8px; padding-bottom: 8px; }
 .m-item.two > .m-lead { align-self: flex-start; height: var(--text-lh); }
 .m-item.two > .t { display: grid; min-width: 0; }
+.m-item.two > .t > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-listlabel { padding: 10px var(--inset) 4px var(--lead-x); }
 /* Only the list's first label sits close to the top; later ones keep their gap. (Labels
    can be wrapped, so match the first one by position in the list.) */
@@ -284,6 +284,86 @@ a { color: inherit; }
 .say .tick.out { opacity: 0; }
 .step { display: inline-flex; align-items: center; gap: var(--p); flex: none; padding-left: 4px; }
 .step .t-note { white-space: nowrap; }
+
+/* Opened views arrive with the bar: the head, then each row a beat after the one above. */
+@keyframes arrive { from { opacity: 0; transform: translateY(6px) scale(.97); filter: blur(4px); } }
+.inner .m-head, .inner .m-body > * { animation: arrive .46s var(--spring) both; }
+.inner .m-body > :nth-child(1) { animation-delay: .04s; } .inner .m-body > :nth-child(2) { animation-delay: .08s; }
+.inner .m-body > :nth-child(3) { animation-delay: .12s; } .inner .m-body > :nth-child(4) { animation-delay: .16s; }
+.inner .m-body > :nth-child(5) { animation-delay: .2s; } .inner .m-body > :nth-child(n + 6) { animation-delay: .24s; }
+.inner .m-body > .m-grid { animation: none; }
+.inner.leave .m-head, .inner.leave .m-body > *, .inner.leave .m-cell { animation: none; }
+
+/* Widgets (tiles.jsx): live tiles on one grid, like Control Center. --t squares (100px,
+   down to ~67px on a narrow phone), --p apart, radius --r-in: a tile --p in from the
+   island's edge is concentric with it. 1x1, wide (2x1), big (2x2). Top: an icon in the
+   kind's colour and a light; bottom: a value and a short label. One ink tile per view. */
+.m-grid { display: grid; min-width: 0; }
+/* Pages slide under the island's edge, so the viewport reaches it. */
+.m-pages { position: relative; margin: 0 calc(-1 * var(--p)); padding: 0 var(--p); overflow: hidden; touch-action: pan-y; }
+.m-pages.dragging { cursor: grabbing; }
+.m-track { display: flex; align-items: flex-start; width: max-content; transition: transform .55s var(--spring); }
+.m-page { display: grid; gap: var(--p); flex: none; }
+.m-cell { display: grid; min-width: 0; min-height: 0; animation: arrive .5s var(--spring) both; animation-delay: calc(var(--i, 0) * 35ms + 50ms); }
+.m-pdots { display: flex; justify-content: center; margin: 4px 0 -4px; }
+.m-pdot { width: 18px; height: 16px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.m-pdot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background-color .2s, transform .35s var(--spring); }
+.m-pdot:hover::after { background: var(--muted); }
+.m-pdot.on::after { background: var(--ink); transform: scale(1.2); }
+
+.m-tile { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; padding: 12px clamp(8px, calc(var(--t, 100px) * .12), 12px) 11px; border: 0; border-radius: var(--r-in); background: var(--surface); color: var(--ink); text-align: left; text-decoration: none; overflow: hidden; cursor: pointer; -webkit-user-select: none; user-select: none; transition: background-color .15s, transform .25s var(--spring); }
+.m-tile:hover { background: var(--raised); }
+.m-tile:active { transform: scale(.95); }
+.m-tile:focus-visible { outline-offset: -2px; }
+.m-tile[disabled] { cursor: default; } .m-tile[disabled]:hover { background: var(--surface); } .m-tile[disabled]:active { transform: none; }
+.m-tile .top { display: flex; align-items: center; gap: var(--p); min-width: 0; min-height: 20px; }
+.m-tile .top .m-dot { margin-left: auto; }
+.m-tile .ic { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--c, var(--muted)); }
+.m-tile.muted .ic { color: var(--muted); }
+.m-tile .ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.m-tile .hd { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-tile .hd.t-text { color: inherit; }
+.m-tile .foot { display: flex; align-items: flex-end; gap: 12px; min-width: 0; margin-top: auto; }
+.m-tile .vl { display: grid; min-width: 0; flex: 0 1 auto; }
+.m-tile .val, .m-tile .lab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.m-tile .lab { color: var(--muted); font-size: var(--note); line-height: var(--note-lh); }
+.m-tile .chart { flex: 1 1 0; min-width: 0; height: 34px; display: flex; align-items: flex-end; }
+.m-tile .chart .w-bars { flex: 1; height: 30px; margin: 0 0 3px; gap: 3px; }
+.m-tile .chart .w-spark { height: 34px; margin: 0; }
+.m-tile .under { display: block; margin-top: 6px; }
+.m-tile .under .w-meter { display: block; width: 100%; }
+.m-tile.ink { background: var(--ink); color: var(--page); }
+.m-tile.ink:hover { background: color-mix(in srgb, var(--ink) 86%, var(--page)); }
+.m-tile.ink .lab, .m-tile.ink .ic { color: color-mix(in srgb, var(--page) 70%, transparent); }
+.m-tile.ink:focus-visible { outline-color: var(--page); outline-offset: -4px; }
+.m-tile.ink .m-ring { --raised: color-mix(in srgb, var(--page) 25%, transparent); }
+.m-tile.err { background: color-mix(in srgb, var(--err) 12%, var(--surface)); }
+.m-tile.err:hover { background: color-mix(in srgb, var(--err) 18%, var(--surface)); }
+.m-tile.err .ic { color: var(--err); }
+.m-tile.run { background: color-mix(in srgb, var(--busy) 14%, var(--surface)); }
+.m-tile.run .lab { color: color-mix(in srgb, var(--busy) 60%, var(--ink)); }
+/* Small tiles (a narrow phone): a tile with a value and label drops its icon and keeps its light in the
+   corner; figures come down to text size. */
+.compact .m-tile { padding: 9px 8px 7px; }
+.compact .m-tile .t-figure { font-size: var(--text); line-height: var(--text-lh); }
+.compact .m-tile .top { min-height: 18px; }
+.compact .m-tile .ic, .compact .m-tile .ic svg { width: 16px; height: 16px; }
+.compact .m-tile:not(.wide-face) .top { position: absolute; top: 9px; right: 9px; min-height: 0; }
+.compact .m-tile:not(.wide-face) .top .ic { display: none; }
+.compact .m-tile .chart { height: 24px; }
+.compact .m-tile .chart .w-bars { height: 22px; margin-bottom: 2px; }
+.compact .m-tile .chart .w-spark { height: 24px; }
+.compact .m-tile .under { margin-top: 3px; }
+.m-tile .val .short, .compact .m-tile .val:has(.short) .long { display: none; }
+.compact .m-tile .val .short { display: inline; }
+/* Under the grid: what stops when its data stops, and More's details. */
+.m-impact { padding: 10px var(--inset) 11px; border-radius: var(--r-in); background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
+.m-impact b { font-weight: 400; color: var(--err); }
+.m-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--p); padding-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .inner .m-head, .inner .m-body > *, .m-cell { animation: none; }
+  .m-track, .island { transition: none; }
+}
 
 /* The sign-in: its own narrower card in the middle, built from the same masters. */
 .signin { display: grid; gap: var(--p); padding: var(--p); }
@@ -339,16 +419,13 @@ svg.dragline circle { fill: var(--ink); }
 .blk.warn-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--busy) 55%, transparent); }
 .blk.err-c { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--err) 55%, transparent); }
 .blk.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* A new block, waiting for its kind (the bar asks): dashed, with a plus. */
 .blk .t-text { margin: 4px 0 2px; }
 .blk .w-name { margin: 8px 0 0; }
 /* A new block, waiting for its kind: dashed, with a plus and the kinds to choose. */
 .blk.empty { width: 210px; height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px; background: transparent; box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); cursor: default; }
 .blk.empty:hover { background: transparent; }
 .blk.empty .plus { color: var(--muted); line-height: 1; }
-.blk.empty .types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; justify-content: center; }
-.typebtn { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: var(--surface); color: var(--ink); cursor: pointer; transition: background-color .15s, transform .2s var(--spring); }
-.typebtn:hover { background: var(--raised); transform: scale(1.08); }
-.typebtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; display: block; }
 /* Ports: the dot a cable leaves from, in the kind's colour. */
 .m-port { position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--page); box-shadow: inset 0 0 0 2px var(--ink); }
 .m-port.out { right: -6px; } .m-port.in { left: -6px; }

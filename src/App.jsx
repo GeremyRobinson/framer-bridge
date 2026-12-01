@@ -11,12 +11,14 @@ import { Island } from "./ui/Island.jsx";
 import { Canvas, Stack } from "./ui/Canvas.jsx";
 import { Ring } from "./ui/masters.jsx";
 import { SignIn, Welcome, Choose, Setup, LinkSetup, Activity, Account, allowedFor, applyTheme } from "./ui/views.jsx";
-import { Pill, Strip, Palette } from "./ui/bar.jsx";
+import { Pill } from "./ui/bar.jsx";
+import { Home, BlockView } from "./ui/controls.jsx";
+import { TileSize, useTileSize } from "./ui/tiles.jsx";
 
 applyTheme();
 
-/** The bar's width when it opens (every view), and for the sign-in in the middle. */
-const OPEN_W = 460, SIGNIN_W = 400;
+/** The sign-in's width, in the middle. Opened, the bar is as wide as four widgets (tiles.jsx). */
+const SIGNIN_W = 400;
 
 function useMedia(q) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -29,6 +31,7 @@ export function App() {
   const phone = useMedia("(max-width: 600px)");
   const [ui, setUi] = useState({ view: "pill", sel: null, pending: null });
   const g = useMemo(() => graph(), [version]);
+  const tiles = useTileSize();
 
   useEffect(() => { start(); }, []);
   // Domains are checked in the background, so their blocks say whether they point here.
@@ -60,12 +63,13 @@ export function App() {
       set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
     };
     return {
-      open: () => setUi((u) => ({ ...u, view: u.sel && g.blocks.has(u.sel) ? "block" : "palette", more: false })),
+      /** The pill, tapped: Home, its widgets. */
+      open: () => set({ view: "home", sel: null, pending: null, more: false }),
       close: () => set({ view: "pill", sel: null, pending: null, more: false }),
-      /** ⌘K: the palette, to jump to anything or do anything. */
-      home: () => set({ view: "palette", sel: null, pending: null, more: false }),
+      /** ⌘K: Home, to jump to anything or do anything. */
+      home: () => set({ view: "home", sel: null, pending: null, more: false }),
       to: (view, extra = {}) => set({ view, ...extra }),
-      /** Select a block: its strip in the bar. fly: bring it into view just under the bar. */
+      /** Select a block: its widgets in the bar. fly: bring it into view just under the bar. */
       block: (id, fly = false) => set({ view: "block", sel: id, pending: null, more: false, ...(fly ? { fly: Math.random() } : {}) }),
       add: () => newAt(null, null, null),
       newAt,
@@ -98,27 +102,28 @@ export function App() {
     return () => removeEventListener("keydown", key);
   }, [nav, ui.view]);
 
-  let view = ui.view, content, width = OPEN_W;
+  let view = ui.view, content, width = tiles.gw;
   if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="lead"><Ring spin sm /></span><span className="say"><span>Opening Bridge</span></span></div>; width = "fit"; }
   else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = SIGNIN_W; }
   else {
     const props = { g, ui, nav, phone };
-    const views = { pill: Pill, welcome: Welcome, palette: Palette, block: Strip, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
+    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
     const V = views[view] || Pill;
     content = <V {...props} />;
-    // At rest the pill fits its words. Opened, every view has the same width, so the
-    // bar only ever grows down as you go deeper.
-    const waiting = view === "choose" && !phone && !ui.pending?.kind;
-    width = view === "pill" || waiting ? "fit" : view === "welcome" ? SIGNIN_W : OPEN_W;
+    // At rest the pill fits its words. Opened, the bar is four widgets wide in every view,
+    // so it only grows down as you go deeper (More opens under the widgets).
+    width = view === "pill" ? "fit" : view === "welcome" ? SIGNIN_W : tiles.gw;
   }
-  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}:${ui.more ? "more" : ""}`;
+  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}`;
   useEffect(() => { document.body.dataset.view = view; }, [view]);
   const out = view === "signin" || view === "welcome" || view === "starting";
   return (
     <>
       {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
       {S.phase !== "in" && <div className="screen out" />}
-      <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
+      <TileSize.Provider value={tiles}>
+        <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
+      </TileSize.Provider>
     </>
   );
 }

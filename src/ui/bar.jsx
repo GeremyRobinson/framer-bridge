@@ -1,20 +1,13 @@
-// The bar at rest and for quick work. It stays small: a pill that sums up every project,
-// a strip for the selected block, a ⌘K palette to jump or act, and a slim prompt while a
-// new block waits on the canvas. Anything bigger (a block's details, a form) opens only
-// when asked, from More or from a step that needs it.
+// The bar at rest: a pill that sums up every project, problems first with their fix.
+// Opened, it shows widgets (controls.jsx).
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { S, sync, checkAll, signOut, say } from "../lib/bridge.js";
-import { model, liveUrl } from "../lib/status.js";
-import { KINDS, projectsOf } from "../lib/graph.js";
-import { loadSupabase } from "../lib/systems.js";
+import { useEffect, useMemo, useState } from "react";
+import { S, sync } from "../lib/bridge.js";
+import { model } from "../lib/status.js";
+import { projectsOf } from "../lib/graph.js";
 import { ago, clock, nextCheck, secs } from "../lib/format.js";
-import { store } from "../lib/store.js";
-import { Dot, Ring, Btn, Link, Round, View, Head, Status, Toggle, Icon, Field, Actions, Item, ListLabel, Note } from "./masters.jsx";
-import { I, kindIcon } from "./icons.jsx";
-import { Chip } from "./Widgets.jsx";
-import { BlockDetails, applyTheme } from "./views.jsx";
-import { SizePicker } from "./systemViews.jsx";
+import { Dot, Ring, Btn, Round } from "./masters.jsx";
+import { I } from "./icons.jsx";
 
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
 const name = (full) => full.split("/")[1];
@@ -33,7 +26,7 @@ export function problems(g, nav) {
   for (const p of S.projects.values()) {
     if (!p.loaded) continue;
     const m = model(p);
-    if (m.state[0] === "err") out.push({ id: `r:${p.full}`, say: name(p.full), why: m.why || m.state[1], fix: ["Try again", () => sync([p.full])] });
+    if (m.state[0] === "err") out.push({ id: `r:${p.full}`, say: name(p.full), why: m.why || m.state[1], fix: ["Try again", () => { nav.block(`r:${p.full}`, true); sync([p.full]); }] });
   }
   for (const b of g.blocks.values()) {
     if ((b.type === "vercel" || b.type === "pages") && b.plain && b.st === "err") out.push({ id: b.id, say: b.name, why: "Last deploy failed", fix: ["Look", () => nav.block(b.id, true)] });
@@ -145,143 +138,14 @@ export function Pill({ g, ui, nav, phone }) {
   );
 }
 
-// ------------------------------------------------------------------ one block: the strip
-
-/** The few things you'd do with a block, the first one filled. */
-function actions(b, g, nav) {
-  const p = b.project && S.projects.get(b.project);
-  const fed = (x) => g.links.some((l) => l.to === x.id && g.blocks.get(l.from)?.type === "supabase");
-  const url = p?.loaded ? liveUrl(p) : b.info?.liveUrl;
-  const out = [];
-  const btn = (label, fn) => out.push({ label, fn });
-  const link = (label, href) => href && out.push({ label, href });
-  if (b.type === "framer") { link("View site", b.url); if (b.loose) btn("Connect to a repository", () => nav.newFrom(b, "repo")); }
-  else if (b.type === "repo" && p) {
-    const m = p.loaded && model(p);
-    if (m?.state[0] === "err") { btn("Try again", () => sync([p.full])); link("Run log", p.runs?.[0]?.html_url); }
-    else btn("Sync now", () => sync([p.full]));
-    link("View site", url); link("GitHub", `https://github.com/${p.full}`);
-  } else if (b.type === "repo") {
-    link("GitHub", `https://github.com/${b.full}`);
-    const h = g.blocks.get(`h:${b.full}`);
-    if (b.info?.supabase && !(h && fed(h))) btn("Add its Supabase", () => nav.dataFor(h || b));
-    btn("Copy a folder to…", () => nav.newFrom(b, "repo"));
-  } else if (b.type === "vercel" || b.type === "pages") {
-    link("View site", url || (b.sub && `https://${b.sub}`));
-    if (b.project) btn("Add a domain", () => nav.newFrom(b, "domain"));
-    else link("Deploys", `https://github.com/${b.full}/deployments`);
-    if (!fed(b)) btn("Connect Supabase", () => nav.dataFor(b));
-  } else if (b.type === "domain") {
-    link("View site", `https://${b.domain}`);
-  } else if (b.type === "supabase") {
-    btn("Check now", () => { loadSupabase(b.ref, { usage: true }); say("Checking"); });
-    link("Open in Supabase", `https://supabase.com/dashboard/project/${b.ref}`);
-  }
-  return out.slice(0, 3);
-}
+// ------------------------------------------------------------------ one block
 
 /** How a block is doing, in a few words. */
-function words(b) {
+export function words(b) {
   if (b.dataDown) return "Partly up";
   if (b.type === "repo" && b.m) return b.m.state[1];
   if (b.type === "repo") return b.info?.private ? "Private" : b.info?.loaded ? "Public" : "Loading";
   if (b.type === "supabase") return b.words;
   if (b.type === "vercel" || b.type === "pages") return b.st === "ok" ? "Live" : b.st === "err" ? "Needs a look" : b.st === "busy" ? "Deploying" : "Not live yet";
   return b.sub || "";
-}
-
-export function Strip({ g, ui, nav }) {
-  const b = g.blocks.get(ui.sel);
-  if (!b) return <View head={<Head lead={<Icon>{I.x}</Icon>} title="This block is gone" onClose={nav.close} />} />;
-  const acts = actions(b, g, nav);
-  const more = !!ui.more;
-  return (
-    <View className={`strip c-${KINDS[b.type].cat}`}
-      head={<Head lead={<Chip type={b.type} />} title={b.name} note={KINDS[b.type].name} status={<Status st={b.st}>{words(b)}</Status>}
-        extra={<Toggle open={more} onClick={() => nav.to("block", { more: !more })} />} onClose={nav.close} />}>
-      {/* With More open, the details carry their own buttons; the quick ones step aside. */}
-      {more ? <><BlockDetails b={b} g={g} nav={nav} ui={ui} /><SizePicker b={b} /></>
-        : <Actions row>{acts.map((a, i) => (a.href ? <Link key={a.label} href={a.href} primary={i === 0}>{a.label}</Link> : <Btn key={a.label} primary={i === 0} onClick={a.fn}>{a.label}</Btn>))}</Actions>}
-    </View>
-  );
-}
-
-// ------------------------------------------------------------------ ⌘K: jump or act
-
-const THEME_KEY = "framer-bridge:theme";
-
-export function Palette({ g, nav, phone }) {
-  const [q, setQ] = useState("");
-  const [hi, setHi] = useState(0);
-  const list = useRef(null);
-  const items = useMemo(() => {
-    const pr = problems(g, nav).map((p) => ({ sec: "Needs a look", type: g.blocks.get(p.id)?.type, t: `${p.say}: ${p.why[0].toLowerCase()}${p.why.slice(1)}`.replace(/: supabase/, ": Supabase"), n: p.fix[0], go: p.fix[1] }));
-    const projects = projectsOf(g.blocks, g.links).map((p) => {
-      const lead = g.blocks.get(p.lead);
-      return { sec: "Projects", type: lead.type, st: p.st, t: p.name, n: `${p.blocks.length} systems`, go: () => nav.block(p.lead, true) };
-    });
-    const blocks = [...g.blocks.values()].map((b) => ({ sec: "Blocks", type: b.type, st: b.st, t: b.name, n: KINDS[b.type].name, go: () => nav.block(b.id, true) }));
-    const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-    const acts = [
-      ["Add a block", I.plus, nav.add],
-      ["Check every site now", I.clock, () => { checkAll(); nav.close(); }],
-      ["Add Supabase", I.data, () => nav.newAt(null, null, null, { allowed: ["supabase"], kind: "supabase" })],
-      ["Activity", I.clock, () => nav.to("activity")],
-      ["Account and connections", I.github, () => nav.to("account")],
-      [dark ? "Light appearance" : "Dark appearance", I.mark, () => { const t = dark ? "light" : "dark"; store.set(THEME_KEY, t); applyTheme(t); nav.close(); }],
-      ["Sign out", I.x, signOut],
-    ].map(([t, icon, go]) => ({ sec: "Actions", icon, t, n: "", go }));
-    const s = q.trim().toLowerCase();
-    if (!s) return [...pr, ...projects, ...acts.slice(0, 3)];
-    return [...pr, ...projects, ...blocks, ...acts].filter((x) => `${x.t} ${x.n}`.toLowerCase().includes(s)).slice(0, 14);
-  }, [g, q]);
-  const pick = (x) => x?.go();
-  // Keep the highlighted row in view by scrolling the list only (scrollIntoView would
-  // scroll the canvas behind it too).
-  useEffect(() => {
-    const l = list.current, el = l?.querySelector(".pal-item.on");
-    if (!el) return;
-    // At the bar's tallest the list fades out over its last 28px: stop above that.
-    const fade = l.closest(".inner")?.classList.contains("scroll") ? 28 : 0;
-    if (el.offsetTop < l.scrollTop + 6) l.scrollTop = el.offsetTop - 30;
-    else if (el.offsetTop + el.offsetHeight > l.scrollTop + l.clientHeight - fade) l.scrollTop = el.offsetTop + el.offsetHeight - l.clientHeight + fade;
-  }, [hi]);
-  const key = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % Math.max(1, items.length)); }
-    if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + items.length) % Math.max(1, items.length)); }
-    if (e.key === "Enter") { e.preventDefault(); pick(items[Math.min(hi, items.length - 1)]); }
-  };
-  let last = "";
-  return (
-    <View className="pal" bodyRef={list}
-      head={<Head onClose={nav.close}><Field icon={I.search} value={q} onChange={(v) => { setQ(v); setHi(0); }} onKeyDown={key} placeholder="Search blocks and actions" autoFocus={!phone} label="Search" /></Head>}>
-      <div className="m-list" role="listbox">
-        {items.map((x, i) => {
-          const head = x.sec !== last ? <ListLabel>{x.sec}</ListLabel> : null;
-          last = x.sec;
-          return (
-            <div key={`${x.sec}:${x.t}:${i}`} style={{ display: "contents" }}>
-              {head}
-              <Item className="pal-item" role="option" aria-selected={i === hi} on={i === hi} onMouseEnter={() => setHi(i)} onClick={() => pick(x)}
-                lead={x.type ? <span className={`c-${KINDS[x.type].cat}`}><Chip type={x.type} /></span> : <Icon>{x.icon}</Icon>}
-                title={x.t} note={(x.n || (x.st && x.st !== "ok")) && <>{x.st && x.st !== "ok" && <Dot st={x.st} />}{x.n}</>} />
-            </div>
-          );
-        })}
-        {!items.length && <Note>Nothing matches “{q}”.</Note>}
-      </div>
-    </View>
-  );
-}
-
-// ------------------------------------------------------------------ a new block, waiting on the canvas
-
-export function AddPill({ nav }) {
-  return (
-    <div className="pill">
-      <span className="lead">{I.plus}</span>
-      <span className="say"><span>New block</span><span className="muted">Choose what it is on the canvas</span></span>
-      <Btn quiet onClick={nav.cancelNew}>Cancel</Btn>
-    </div>
-  );
 }
