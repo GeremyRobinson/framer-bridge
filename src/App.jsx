@@ -21,7 +21,7 @@ function useMedia(q) {
 
 export function App() {
   const version = useSyncExternalStore(subscribe, () => S.version);
-  const phone = useMedia("(max-width: 760px)");
+  const phone = useMedia("(max-width: 600px)");
   const [ui, setUi] = useState({ view: "pill", sel: null, pending: null });
   const g = useMemo(() => graph(), [version]);
 

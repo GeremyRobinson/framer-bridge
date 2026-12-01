@@ -2,7 +2,8 @@
 // (cables.js), which you can move and zoom around. Drag from a block's dot to another
 // block to connect them; only the blocks that can take the cable stay lit. Drop on
 // empty space for a new block. Drag a block to move it; drag across cables to tie them.
-// On a phone the blocks stack, one connection after another.
+// It moves like a design tool: scroll or drag empty space to pan, pinch or ⌘-scroll to
+// zoom, and on a touch screen a fling keeps gliding. On a phone the blocks stack instead.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createCables } from "../lib/cables.js";
@@ -93,33 +94,61 @@ export function Canvas({ g, ui, nav, out }) {
     setView({ k, x: (W - bounds.w * k) / 2, y: 90 + Math.max(20, (H - bounds.h * k) / 2) });
   }, [bounds]);
   useLayoutEffect(() => { if (!touched.current) fit(); }, [fit, all.length]);
+  const glide = useRef(0);
+  const stopGlide = () => { cancelAnimationFrame(glide.current); glide.current = 0; };
+  const pointers = useRef(new Map()); // fingers (and the mouse) that are down: id -> {x, y}
+  // Zoom to k, keeping the screen point (cx, cy) where it is.
+  const zoomAt = (k, cx, cy, v = viewRef.current) => {
+    k = Math.max(0.3, Math.min(2, k));
+    touched.current = true;
+    setView({ k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k });
+  };
   useEffect(() => {
     const el = screen.current;
     const wheel = (e) => {
       if (e.target.closest(".island")) return;
       e.preventDefault();
+      stopGlide();
       touched.current = true;
       const v = viewRef.current;
-      if (e.ctrlKey || e.metaKey) {
-        const r = el.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
-        const k = Math.max(0.3, Math.min(2, v.k * Math.exp(-e.deltaY * 0.01)));
-        setView({ k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k });
-      } else setView({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY });
+      // A trackpad pinch arrives as ⌘/ctrl-scroll; a mouse wheel may count in lines.
+      const unit = e.deltaMode === 1 ? 16 : 1;
+      if (e.ctrlKey || e.metaKey) zoomAt(v.k * Math.exp(-e.deltaY * unit * 0.01), e.clientX, e.clientY);
+      else setView({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit });
     };
     el.addEventListener("wheel", wheel, { passive: false });
+    // Safari sends trackpad pinches as gestures instead.
+    let g0 = null;
+    const gesture = (e) => {
+      e.preventDefault();
+      if (pointers.current.size > 1) return; // two fingers on a touch screen: handled below
+      if (e.type === "gesturestart") g0 = viewRef.current;
+      else if (g0) zoomAt(g0.k * e.scale, e.clientX, e.clientY, g0);
+    };
+    for (const t of ["gesturestart", "gesturechange"]) el.addEventListener(t, gesture);
     const key = (e) => {
       if (e.target.closest("input, textarea, select")) return;
-      if (e.key === "f" || e.key === "F") { touched.current = false; fit(); }
-      if (e.code === "Space") el.classList.toggle("hand", e.type === "keydown");
+      const mod = e.metaKey || e.ctrlKey, down = e.type === "keydown";
+      const mid = [el.clientWidth / 2, el.clientHeight / 2];
+      if (down && mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomAt(viewRef.current.k * 1.25, ...mid); }
+      else if (down && mod && e.key === "-") { e.preventDefault(); zoomAt(viewRef.current.k / 1.25, ...mid); }
+      else if (down && mod && e.key === "0") { e.preventDefault(); zoomAt(1, ...mid); }
+      else if (down && !mod && (e.key === "f" || e.key === "F" || e.key === "!")) { touched.current = false; fit(); }
+      if (e.code === "Space") el.classList.toggle("hand", down);
     };
     addEventListener("keydown", key); addEventListener("keyup", key);
     addEventListener("resize", fit);
-    return () => { el.removeEventListener("wheel", wheel); removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("resize", fit); };
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      for (const t of ["gesturestart", "gesturechange"]) el.removeEventListener(t, gesture);
+      removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("resize", fit);
+      stopGlide();
+    };
   }, [fit]);
 
   // ---------------------------------------------------------------- cables
   useEffect(() => {
-    cables.current = createCables(map.current, svg.current, store, { scale: () => viewRef.current.k, ignore: ".blk, .island" });
+    cables.current = createCables(map.current, svg.current, store, { events: screen.current, scale: () => viewRef.current.k, ignore: ".blk, .island" });
     cables.current.setStoreKey(`framer-bridge:ties:${login}`);
   }, [login]);
   useLayoutEffect(() => {
@@ -140,13 +169,24 @@ export function Canvas({ g, ui, nav, out }) {
   // ---------------------------------------------------------------- pointer
   const toMap = (e) => { const r = map.current.getBoundingClientRect(), k = viewRef.current.k; return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
   const press = useRef(null);
+  const pan = (e) => ({ type: "pan", sx: e.clientX, sy: e.clientY, v: viewRef.current, moved: false, track: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }] });
   const onPointerDown = (e) => {
     if (e.target.closest(".island")) return;
+    stopGlide();
     const el = screen.current;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size >= 2) {
+      // A second finger: whatever the first was doing stops, and the two pinch.
+      setDrag(null); setLinking(null);
+      const [a, b] = [...pointers.current.values()];
+      press.current = { type: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: viewRef.current };
+      el.setPointerCapture(e.pointerId);
+      return;
+    }
     // Space held, or the middle button: move the canvas.
     if (e.button === 1 || el.classList.contains("hand")) {
       e.preventDefault();
-      press.current = { type: "pan", sx: e.clientX, sy: e.clientY, v: viewRef.current };
+      press.current = { ...pan(e), moved: true };
       el.classList.add("panning");
       el.setPointerCapture(e.pointerId);
       return;
@@ -170,11 +210,37 @@ export function Canvas({ g, ui, nav, out }) {
       el.setPointerCapture(e.pointerId);
       return;
     }
-    press.current = { type: "empty", sx: e.clientX, sy: e.clientY };
+    if (blk) return;
+    // Empty space: a drag pans, unless the cables took it to tie them (they mark it handled).
+    if (e.nativeEvent.defaultPrevented) { press.current = { type: "tap", sx: e.clientX, sy: e.clientY }; return; }
+    press.current = pan(e);
+    el.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pr = press.current; if (!pr) return;
-    if (pr.type === "pan") { setView({ ...pr.v, x: pr.v.x + e.clientX - pr.sx, y: pr.v.y + e.clientY - pr.sy }); touched.current = true; return; }
+    if (pr.type === "pinch") {
+      if (pointers.current.size < 2) return;
+      const [a, b] = [...pointers.current.values()];
+      const k = Math.max(0.3, Math.min(2, (pr.v.k * Math.hypot(a.x - b.x, a.y - b.y)) / pr.d));
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      touched.current = true;
+      setView({ k, x: mx - ((pr.mx - pr.v.x) * k) / pr.v.k, y: my - ((pr.my - pr.v.y) * k) / pr.v.k });
+      return;
+    }
+    if (pr.type === "pan") {
+      // Held still on a touch screen, it turns into tying cables instead.
+      if (screen.current.classList.contains("cutting")) { press.current = null; return; }
+      const dx = e.clientX - pr.sx, dy = e.clientY - pr.sy;
+      if (!pr.moved && Math.hypot(dx, dy) < 4) return;
+      pr.moved = true;
+      screen.current.classList.add("panning");
+      pr.track.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+      if (pr.track.length > 5) pr.track.shift();
+      setView({ ...pr.v, x: pr.v.x + dx, y: pr.v.y + dy });
+      touched.current = true;
+      return;
+    }
     if (pr.type === "move") {
       const p = toMap(e), dx = p.x - pr.p.x, dy = p.y - pr.p.y;
       if (!pr.moved && Math.hypot(dx, dy) < 4) return;
@@ -190,9 +256,33 @@ export function Canvas({ g, ui, nav, out }) {
     }
   };
   const onPointerUp = (e) => {
-    const pr = press.current; press.current = null;
+    pointers.current.delete(e.pointerId);
+    const pr = press.current;
+    if (pr?.type === "pinch") {
+      // One finger lifted: the other carries on moving the canvas.
+      const [rest] = [...pointers.current.entries()];
+      press.current = rest ? { ...pan({ clientX: rest[1].x, clientY: rest[1].y, timeStamp: e.timeStamp }), moved: true } : null;
+      return;
+    }
+    press.current = null;
     screen.current.classList.remove("panning");
     if (!pr) return;
+    if (pr.type === "tap") { if (Math.hypot(e.clientX - pr.sx, e.clientY - pr.sy) < 4) nav.close(); return; }
+    if (pr.type === "pan") {
+      if (!pr.moved) { if (!e.target.closest(".blk, .island")) nav.close(); return; }
+      // A fling on a touch screen keeps gliding, slowing as it goes.
+      const t = pr.track, a = t[0], b = t[t.length - 1], dt = b.t - a.t;
+      if (e.pointerType !== "touch" || dt <= 0 || e.timeStamp - b.t > 80) return;
+      let vx = ((b.x - a.x) / dt) * 16, vy = ((b.y - a.y) / dt) * 16;
+      const step = () => {
+        vx *= 0.94; vy *= 0.94;
+        if (Math.hypot(vx, vy) < 0.3) return stopGlide();
+        setView((v) => ({ ...v, x: v.x + vx, y: v.y + vy }));
+        glide.current = requestAnimationFrame(step);
+      };
+      glide.current = requestAnimationFrame(step);
+      return;
+    }
     if (pr.type === "move") {
       if (pr.moved && drag) {
         const next = { ...saved, [drag.id]: { x: drag.x, y: drag.y } };
@@ -209,7 +299,6 @@ export function Canvas({ g, ui, nav, out }) {
       if (!over && Math.hypot(p.x - pr.a.x, p.y - pr.a.y) > 30) return nav.newAt(p.x - 20, p.y - 40, pr.from);
       return;
     }
-    if (pr.type === "empty" && Math.hypot(e.clientX - pr.sx, e.clientY - pr.sy) < 4 && !e.target.closest(".blk, .island")) nav.close();
   };
   const onDoubleClick = (e) => {
     if (e.target.closest(".blk, .island")) return;

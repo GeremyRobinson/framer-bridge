@@ -117,8 +117,12 @@ for a new block, then choose what it is. Drag a block to move it; positions are
 kept in your browser. Drag across two or more cables on an empty part of the canvas
 to tie them into a bundle, drag a tie to slide it, double-click it to cut it. Ties
 are springy and kept in your browser; the cables are drawn by `src/lib/cables.js`.
-Scroll to move around, pinch or ⌘/ctrl-scroll to zoom, hold space and drag to move,
-press F to fit. On a phone the blocks stack, one connection after another.
+It moves like a design tool. With a mouse or trackpad: scroll to move around, pinch
+or ⌘/ctrl-scroll to zoom, hold space (or the middle button) and drag to move, ⌘+ and
+⌘− to zoom, ⌘0 for 100%, F to fit. On a touch screen: drag empty space to move (a
+fling keeps gliding), pinch to zoom, and hold a finger still to start tying cables.
+Tablets get the same canvas; only phones (600px wide or less) stack the blocks, one
+connection after another.
 
 Everything else lives in the bar at the top. At rest it says what's happening (how
 many sites, a countdown to the next check, a site syncing or failing). Click it, or

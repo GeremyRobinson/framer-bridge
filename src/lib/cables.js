@@ -327,10 +327,37 @@ export function createCables(map, svg, store, { events = map, scale = () => 1, i
   };
   const busyTarget = (e) => e.target.closest(".mnode, .mlabel, button, a, input, select, label, form" + (ignore ? ", " + ignore : ""));
 
+  // On a touch screen one finger pans the canvas, so tying cables waits for a long press.
+  let hold = null;
+  // The canvas holds on to the finger while it pans, so watch the window for it.
+  const holdMove = (e) => { if (hold?.id === e.pointerId && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 6) unhold(); };
+  const holdEnd = (e) => { if (hold?.id === e.pointerId) unhold(); };
+  const unhold = () => {
+    if (!hold) return;
+    clearTimeout(hold.timer); hold = null;
+    removeEventListener("pointermove", holdMove); removeEventListener("pointerup", holdEnd); removeEventListener("pointercancel", holdEnd);
+  };
+  const startCut = (p) => {
+    drag = { type: "cut", s: p, e: p };
+    gCut.innerHTML = '<line class="cut-line"></line>';
+    events.classList.add("cutting");
+  };
   events.addEventListener("pointerdown", (e) => {
+    if (hold) { unhold(); return; } // a second finger: that's a pinch
     if (e.button !== 0 || !visible() || busyTarget(e)) return;
     const p = toMap(e);
     const t = tieAt(p);
+    if (!t && e.pointerType === "touch" && cables.size >= 2) {
+      hold = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+        const id = hold.id; unhold();
+        startCut(p);
+        navigator.vibrate?.(8);
+        try { events.setPointerCapture(id); } catch {}
+        wake();
+      }, 380) };
+      addEventListener("pointermove", holdMove); addEventListener("pointerup", holdEnd); addEventListener("pointercancel", holdEnd);
+      return;
+    }
     if (t) {
       e.preventDefault();
       const now = performance.now();
@@ -341,9 +368,7 @@ export function createCables(map, svg, store, { events = map, scale = () => 1, i
       drag = { type: "tie", t, dx: p.x - t.x, dy: p.y - t.y };
     } else if (cables.size >= 2) {
       e.preventDefault();
-      drag = { type: "cut", s: p, e: p };
-      gCut.innerHTML = '<line class="cut-line"></line>';
-      events.classList.add("cutting");
+      startCut(p);
     } else return;
     events.setPointerCapture(e.pointerId);
     wake();
@@ -381,6 +406,7 @@ export function createCables(map, svg, store, { events = map, scale = () => 1, i
     }
   });
   const end = () => {
+    unhold();
     if (!drag) return;
     if (drag.type === "tie") {
       drag.t.el.classList.remove("hot");
