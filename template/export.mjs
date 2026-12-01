@@ -27,6 +27,7 @@ Options:
   --extra-host <host>  Also treat this host as an asset CDN (repeatable)
   --keep-analytics     Keep the builder's analytics / editor-bar scripts
   --keep-names         Don't replace the builder's name in the output
+  --keep-badge         Keep the builder's "Made in" badge on the pages
   -h, --help           Show this help
 `;
 
@@ -40,6 +41,7 @@ const { values: opts, positionals } = parseArgs({
     "extra-host": { type: "string", multiple: true, default: [] },
     "base-path": { type: "string", default: "/" },
     "keep-analytics": { type: "boolean", default: false },
+    "keep-badge": { type: "boolean", default: false },
     "keep-names": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -422,6 +424,12 @@ function cleanHtml(html) {
   }
   if (!opts.static) {
     html = html.replace(/<head\b[^>]*>/i, (m) => m + CMS_RANGE_SHIM);
+  }
+  // The builder's "Made in" badge advertises its hosting, which this copy
+  // doesn't use. Hidden with CSS rather than removed, so the page's runtime
+  // still finds the markup it rendered and can't put it back.
+  if (!opts["keep-badge"]) {
+    html = html.replace(/<\/head>/i, `<style>#__${B}-badge-container{display:none!important}</style></head>`);
   }
   if (opts.static) {
     html = html
