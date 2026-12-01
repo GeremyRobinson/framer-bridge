@@ -357,7 +357,7 @@ export function Canvas({ g, ui, nav, out }) {
         <div className="empty-canvas">
           <p className="t-figure">{S.scanning ? "Looking…" : "Nothing here yet"}</p>
           <p className="muted">{S.scanning ? "Bridge is reading your repositories for sites it already connects." : "Add a Framer site, then drag its dot to a repository. Bridge sets up the rest."}</p>
-          {!S.scanning && <Btn onClick={nav.add}>Add a block</Btn>}
+          {!S.scanning && <Btn primary onClick={nav.add}>Add a block</Btn>}
         </div>
       )}
     </div>
@@ -394,7 +394,7 @@ export function Stack({ g, ui, nav, out }) {
           );
         })}
         {!g.blocks.size && <p className="muted" style={{ margin: "10px 6px 20px" }}>{S.scanning ? "Looking through your repositories…" : "Nothing here yet. Add a Framer site, then connect it to a repository."}</p>}
-        <Btn wide onClick={nav.add}>Add a block</Btn>
+        <Btn wide primary onClick={nav.add}>Add a block</Btn>
       </div>
     </div>
   );

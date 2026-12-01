@@ -241,10 +241,15 @@ export async function scan() {
     while (i < repos.length) {
       const r = repos[i++];
       if (!r.permissions?.push) continue;
+      // GitHub failing to answer isn't the files being gone: keep what was there until a
+      // scan can read it again, so a hiccup never wipes a site or its links off the canvas.
+      const keep = () => { if (S.projects.has(r.full_name)) found.add(r.full_name); if (S.linkRepos.has(r.full_name)) foundLinks.add(r.full_name); };
       const names = await topLevel(r.full_name).catch(() => null);
-      if (!names) continue;
-      const [config, links] = await Promise.all([readConfig(r.full_name, names).catch(() => null), readLinks(r.full_name, undefined, names).catch(() => null)]);
-      if (links && (links.pull.length || links.push.length)) { foundLinks.add(r.full_name); setLinks(r.full_name, links); }
+      if (!names) { keep(); continue; }
+      const failed = Symbol("failed");
+      const [config, links] = await Promise.all([readConfig(r.full_name, names).catch(() => failed), readLinks(r.full_name, undefined, names).catch(() => failed)]);
+      if (config === failed || links === failed) { keep(); if (config === failed) continue; }
+      if (links && links !== failed && (links.pull.length || links.push.length)) { foundLinks.add(r.full_name); setLinks(r.full_name, links); }
       if (!config?.framerUrl) continue;
       found.add(r.full_name);
       if (!S.projects.has(r.full_name)) {

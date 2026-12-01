@@ -241,8 +241,10 @@ export function Palette({ g, nav, phone }) {
   useEffect(() => {
     const l = list.current, el = l?.querySelector(".pal-item.on");
     if (!el) return;
-    if (el.offsetTop < l.scrollTop) l.scrollTop = el.offsetTop - 30;
-    else if (el.offsetTop + el.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = el.offsetTop + el.offsetHeight - l.clientHeight;
+    // At the bar's tallest the list fades out over its last 28px: stop above that.
+    const fade = l.closest(".inner")?.classList.contains("scroll") ? 28 : 0;
+    if (el.offsetTop < l.scrollTop + 6) l.scrollTop = el.offsetTop - 30;
+    else if (el.offsetTop + el.offsetHeight > l.scrollTop + l.clientHeight - fade) l.scrollTop = el.offsetTop + el.offsetHeight - l.clientHeight + fade;
   }, [hi]);
   const key = (e) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % Math.max(1, items.length)); }

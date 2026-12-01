@@ -114,9 +114,10 @@ a { color: inherit; }
 .m-btn.quiet:hover { background: var(--surface); color: var(--ink); }
 .m-btn.wide { display: block; width: 100%; }
 .m-btn svg { width: 18px; height: 18px; margin: -3px 10px 0 0; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-/* Actions: a view's buttons as an even grid, two to a row; an odd last one takes the row. */
-.m-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--p); }
-.m-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* Actions: a view's buttons, two to a row and sharing it; a button whose words need more
+   than half the row takes what it needs, up to the whole row, so labels never get cut. */
+.m-actions { display: flex; flex-wrap: wrap; gap: var(--p); }
+.m-actions > * { flex: 1 1 auto; min-width: calc(50% - var(--p) / 2); max-width: 100%; }
 /* row: one line that fills the bar (the strip); wraps only when the words can't fit. */
 .m-actions.row { display: flex; flex-wrap: wrap; }
 .m-actions.row > * { flex: 1 1 0; min-width: max-content; }
@@ -242,7 +243,9 @@ a { color: inherit; }
 .m-item.two > .m-lead { align-self: flex-start; height: var(--text-lh); }
 .m-item.two > .t { display: grid; min-width: 0; }
 .m-listlabel { padding: 10px var(--inset) 4px var(--lead-x); }
-.m-listlabel:first-child { padding-top: 4px; }
+/* Only the list's first label sits close to the top; later ones keep their gap. (Labels
+   can be wrapped, so match the first one by position in the list.) */
+.m-list > .m-listlabel:first-child, .m-list > :first-child > .m-listlabel:first-child { padding-top: 4px; }
 /* Note: a muted line on the bar, at the text column. */
 .m-note { padding: 0 var(--inset) 0 var(--lead-x); }
 .m-note a { color: inherit; }

@@ -10,7 +10,7 @@
 // always starts at the same place: P + H + P from the bar's edge. Cards hold rows,
 // figures and words; buttons live on the bar itself, never inside a card.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { Children, useLayoutEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 
 const cx = (...c) => c.filter(Boolean).join(" ");
@@ -90,7 +90,7 @@ export function Tabs({ items, value, onChange, label, fill }) {
 export const View = ({ head, children, className, bodyRef }) => (
   <div className={cx("m-view", className)}>
     <div className="m-head">{head}</div>
-    {children && <div className="m-body" ref={bodyRef}>{children}</div>}
+    {Children.toArray(children).length > 0 && <div className="m-body" ref={bodyRef}>{children}</div>}
   </div>
 );
 

@@ -355,7 +355,7 @@ function HostBlock({ b, g, nav }) {
       {vercel && !p.vercelLinked && (
         <>
           <Callout lead={<Icon>{I.vercel}</Icon>} title="Link the repository to Vercel">Once, on Vercel: set Root Directory to site (Vercel may suggest app) and click Deploy. From then on Vercel deploys every sync.</Callout>
-          <Actions><Link href={vercelImportUrl(p.full)}>Link to Vercel</Link></Actions>
+          <Actions><Link primary href={vercelImportUrl(p.full)}>Link to Vercel</Link></Actions>
         </>
       )}
       {vercel && p.vercelLinked && p.lastDeploy && p.vercelOtherFolder && (
@@ -371,7 +371,7 @@ function HostBlock({ b, g, nav }) {
       </Expand>
       <Connected b={b} g={g} nav={nav} />
       <Actions>
-        <Btn primary onClick={() => nav.newFrom(b, "domain")}>Add a domain</Btn>
+        <Btn primary={!(vercel && !p.vercelLinked)} onClick={() => nav.newFrom(b, "domain")}>Add a domain</Btn>
         <Link href={url}>View site</Link>
         {!g.links.some((l) => l.to === b.id && g.blocks.get(l.from)?.type === "supabase") && <Btn quiet onClick={() => nav.dataFor(b)}>Connect Supabase</Btn>}
       </Actions>

@@ -6,7 +6,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** The tallest the bar gets; past it, a view's body scrolls under its head. */
-const MAX_H = () => Math.max(240, Math.min(Math.round(window.innerHeight * 0.72), 720));
+const MAX_H = () => Math.min(window.innerHeight - 32, Math.max(240, Math.min(Math.round(window.innerHeight * 0.72), 720)));
+/** Each layer mounts fresh: reopening a view mid-fade never reuses the old one's state. */
+let layerId = 0;
 
 /**
  * viewKey: changes when the view changes (a crossfade). width: "fit" for the resting
@@ -14,11 +16,13 @@ const MAX_H = () => Math.max(240, Math.min(Math.round(window.innerHeight * 0.72)
  * of the window (the sign-in).
  */
 export function Island({ viewKey, width, children, center }) {
-  const [layers, setLayers] = useState([{ key: viewKey, node: null, state: "in" }]);
+  const [layers, setLayers] = useState(() => [{ id: ++layerId, key: viewKey, node: null, state: "in" }]);
   const [size, setSize] = useState({ w: 320, h: 52 });
   const cur = useRef(null);
   const shown = useRef(children);
-  const maxW = () => Math.min(window.innerWidth - 20, typeof width === "number" ? width : 560);
+  const maxW = (w = width) => Math.min(window.innerWidth - 20, typeof w === "number" ? w : 560);
+  // The width the current view was laid out at, so it keeps it while it fades out.
+  const shownWidth = useRef(width);
 
   // A new view goes in during this same render, not after it: what you type straight
   // after ⌘K lands in the palette's field instead of in front of it. The old view keeps
@@ -27,11 +31,11 @@ export function Island({ viewKey, width, children, center }) {
   if (key !== viewKey) {
     setKey(viewKey);
     setLayers((ls) => [
-      ...ls.filter((l) => l.state !== "out" && l.key !== viewKey).map((l) => ({ ...l, state: "out", node: l.key === key ? shown.current : l.node })),
-      { key: viewKey, node: null, state: "enter" },
+      ...ls.filter((l) => l.state !== "out" && l.key !== viewKey).map((l) => ({ ...l, state: "out", node: l.key === key ? shown.current : l.node, width: l.key === key ? shownWidth.current : l.width })),
+      { id: ++layerId, key: viewKey, node: null, state: "enter" },
     ]);
   }
-  useEffect(() => { shown.current = children; });
+  useEffect(() => { shown.current = children; shownWidth.current = width; });
   useEffect(() => {
     // The timers belong to the change of view, so the bar refreshing its content
     // (every second) doesn't cancel them.
@@ -63,9 +67,9 @@ export function Island({ viewKey, width, children, center }) {
       {layers.map((l) => {
         const isCur = l.state !== "out";
         return (
-          <div key={l.key} ref={isCur ? cur : undefined}
+          <div key={l.id} ref={isCur ? cur : undefined}
             className={`inner${l.state === "enter" ? " enter" : l.state === "out" ? " leave" : ""}${isCur && open && size.h >= MAX_H() ? " scroll" : ""}`}
-            style={{ width: width === "fit" ? "max-content" : maxW(), maxWidth: maxW(), maxHeight: isCur ? MAX_H() : undefined }}
+            style={(() => { const w = isCur ? width : l.width ?? width; return { width: w === "fit" ? "max-content" : maxW(w), maxWidth: maxW(w), maxHeight: isCur ? MAX_H() : undefined }; })()}
             aria-hidden={!isCur}>
             {isCur ? children : l.node}
           </div>
