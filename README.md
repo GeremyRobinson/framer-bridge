@@ -202,9 +202,13 @@ The app is React, built with Vite. `src/lib/` holds everything that talks to
 GitHub and Supabase (no React in it; `systems.js` reads repositories, deploys and
 Supabase); `src/ui/` holds the masters (`masters.jsx` and the widget masters in
 `Widgets.jsx`: chip, switching figure, bars, spark, meter, use row), the bar
-(`Island.jsx`, `views.jsx`, `systemViews.jsx`) and the canvas (`Canvas.jsx`). Type
-comes in three sizes, set in `src/styles.css`. `api/supabase.js` is the one server
-function, run by Vercel.
+(`Island.jsx`, `bar.jsx`, `views.jsx`, `systemViews.jsx`) and the canvas (`Canvas.jsx`).
+Type comes in three sizes, set in `src/styles.css`. The bar has one geometry, also
+tokens there: 6px padding and gap, 40px controls and rows, a 26px corner at every
+size, so everything inside it is concentric; every row starts with a 40px lead slot,
+so text always starts at the same place. Every opened view is a `View` (a `Head` that
+stays put, a body that scrolls) built from cards, rows and an `Actions` grid.
+`api/supabase.js` is the one server function, run by Vercel.
 
 ```sh
 npm install

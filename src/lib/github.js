@@ -53,9 +53,19 @@ export async function gh(path, { method = "GET", body, raw = false } = {}) {
 
 export const b64decode = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
 
-/** The repo's site config, as { framerUrl, domain, …, legacy }. */
-export async function readConfig(full) {
+/**
+ * The names at the top of a repo, as a Set: one request that always answers, so the
+ * files Bridge looks for are only fetched when they're there. Asking for a file that
+ * isn't there costs a 404, which the browser reports as an error on every visit.
+ */
+export async function topLevel(full) {
+  try { return new Set((await gh(`/repos/${full}/contents/`)).map((f) => f.name)); } catch (err) { if (err.status === 404) return new Set(); throw err; }
+}
+
+/** The repo's site config, as { framerUrl, domain, …, legacy }. names: its top level, when known. */
+export async function readConfig(full, names) {
   for (const [path, legacy] of [[CONFIG_PATH, false], [LEGACY.config, true]]) {
+    if (names && !names.has(path)) continue;
     try {
       const c = JSON.parse(b64decode((await gh(`/repos/${full}/contents/${path}`)).content));
       return { ...c, framerUrl: c.source || c.framerUrl, legacy };
@@ -67,7 +77,8 @@ export async function readConfig(full) {
 }
 
 /** The repo's links, as { pull: [...], push: [...] }, or null without a .links.json. */
-export async function readLinks(full, ref) {
+export async function readLinks(full, ref, names) {
+  if (names && !names.has(LINKS_PATH)) return null;
   try {
     const c = JSON.parse(b64decode((await gh(`/repos/${full}/contents/${LINKS_PATH}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`)).content));
     return { pull: c.pull || [], push: c.push || [] };

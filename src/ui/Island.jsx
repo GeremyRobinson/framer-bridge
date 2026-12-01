@@ -1,10 +1,12 @@
 // The bar. It shows one view at a time and morphs between them: its size springs to
 // fit the new view while the old one blurs out and the new one blurs in. It refits
 // whenever its content changes size (a tab, a widget opening), so views never measure.
+// Its corner never changes, only its size: see the geometry in masters.jsx.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const MAX_H = () => Math.min(window.innerHeight - 40, 720);
+/** The tallest the bar gets; past it, a view's body scrolls under its head. */
+const MAX_H = () => Math.max(240, Math.min(Math.round(window.innerHeight * 0.72), 720));
 
 /**
  * viewKey: changes when the view changes (a crossfade). width: "fit" for the resting
@@ -12,24 +14,31 @@ const MAX_H = () => Math.min(window.innerHeight - 40, 720);
  * of the window (the sign-in).
  */
 export function Island({ viewKey, width, children, center }) {
-  const [layers, setLayers] = useState([{ key: viewKey, node: children, state: "in" }]);
+  const [layers, setLayers] = useState([{ key: viewKey, node: null, state: "in" }]);
   const [size, setSize] = useState({ w: 320, h: 52 });
   const cur = useRef(null);
+  const shown = useRef(children);
   const maxW = () => Math.min(window.innerWidth - 20, typeof width === "number" ? width : 560);
 
-  // A new view: keep the old one for its fade, then drop it. The timers belong to the
-  // change of view, so the bar refreshing its content (every second) doesn't cancel them.
-  const lastKey = useRef(viewKey);
+  // A new view goes in during this same render, not after it: what you type straight
+  // after ⌘K lands in the palette's field instead of in front of it. The old view keeps
+  // what it last showed while it fades.
+  const [key, setKey] = useState(viewKey);
+  if (key !== viewKey) {
+    setKey(viewKey);
+    setLayers((ls) => [
+      ...ls.filter((l) => l.state !== "out" && l.key !== viewKey).map((l) => ({ ...l, state: "out", node: l.key === key ? shown.current : l.node })),
+      { key: viewKey, node: null, state: "enter" },
+    ]);
+  }
+  useEffect(() => { shown.current = children; });
   useEffect(() => {
-    if (lastKey.current === viewKey) {
-      setLayers((ls) => ls.map((l) => (l.key === viewKey && l.state !== "out" ? { ...l, node: children } : l)));
-      return;
-    }
-    lastKey.current = viewKey;
-    setLayers((ls) => [...ls.filter((l) => l.state !== "out" && l.key !== viewKey).map((l) => ({ ...l, state: "out" })), { key: viewKey, node: children, state: "enter" }]);
+    // The timers belong to the change of view, so the bar refreshing its content
+    // (every second) doesn't cancel them.
     requestAnimationFrame(() => requestAnimationFrame(() => setLayers((ls) => ls.map((l) => (l.key === viewKey && l.state === "enter" ? { ...l, state: "in" } : l)))));
-    setTimeout(() => setLayers((ls) => ls.filter((l) => l.state !== "out")), 240);
-  }, [viewKey, children]);
+    const t = setTimeout(() => setLayers((ls) => ls.filter((l) => l.state !== "out")), 240);
+    return () => clearTimeout(t);
+  }, [viewKey]);
 
   // Fit the bar to the current view, now and whenever the view changes size.
   useLayoutEffect(() => {
@@ -37,8 +46,8 @@ export function Island({ viewKey, width, children, center }) {
     if (!el) return;
     const fit = () => {
       const w = width === "fit" ? Math.min(el.offsetWidth + 1, maxW()) : maxW();
-      const h = el.scrollHeight;
-      setSize((s) => (s.w === w && s.h === Math.min(h, MAX_H()) ? s : { w, h: Math.min(h, MAX_H()) }));
+      const h = Math.min(el.scrollHeight, MAX_H());
+      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -50,7 +59,7 @@ export function Island({ viewKey, width, children, center }) {
 
   const open = width !== "fit";
   return (
-    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h }}>
+    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}>
       {layers.map((l) => {
         const isCur = l.state !== "out";
         return (
@@ -58,7 +67,7 @@ export function Island({ viewKey, width, children, center }) {
             className={`inner${l.state === "enter" ? " enter" : l.state === "out" ? " leave" : ""}${isCur && open && size.h >= MAX_H() ? " scroll" : ""}`}
             style={{ width: width === "fit" ? "max-content" : maxW(), maxWidth: maxW(), maxHeight: isCur ? MAX_H() : undefined }}
             aria-hidden={!isCur}>
-            {l.node}
+            {isCur ? children : l.node}
           </div>
         );
       })}

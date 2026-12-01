@@ -14,26 +14,22 @@ import { KINDS, CATS, cableKind, domainChecks } from "../lib/graph.js";
 import { ago, clock, host, nextCheck, normalizeFramerUrl, normalizeDomain, suggestName, dayFmt, secs } from "../lib/format.js";
 import { store } from "../lib/store.js";
 import {
-  Dot, Ring, Btn, Btns, Link, Round, Close, Tabs, Widget, Stat, Expand, Props, PropText, PropValue, PropSelect, PropToggle, Rows, Pick, Thumb, useSteps,
+  Dot, Ring, Btn, Actions, Link, Inline, Tabs, Widget, Card, Section, Callout, Stats, Stat, Expand, Props, PropText, PropValue, PropSelect, PropToggle, PropTabs,
+  Rows, Item, Pick, Icon, Field, Note, Err, View, Head, useSteps,
 } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
+import { Chip } from "./Widgets.jsx";
 import { SizePicker, SupabaseConnect, SupabasePick, SupabaseBlock, RepoFacts, PlainHost, PlainDomain } from "./systemViews.jsx";
 import { AddPill } from "./bar.jsx";
 
 const countdown = () => clock((nextCheck() - Date.now()) / 1000);
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
-const Note = ({ children, style }) => <p className="t-note" style={{ padding: "0 10px", ...style }}>{children}</p>;
-const Err = ({ children }) => (children ? <p className="t-note err-text" style={{ padding: "0 10px" }} role="alert">{children}</p> : null);
-
-function Head({ label, onBack, nav }) {
-  return (
-    <div className="vhead">
-      <button type="button" className="back" onClick={onBack || nav.home}><i className="chev" /><span className="clip">{label}</span></button>
-      <span style={{ flex: 1 }} />
-      <Close onClick={nav.close} />
-    </div>
-  );
-}
+/** A view's head with Back (to the palette, unless onBack) and Close. */
+const BackHead = ({ title, note, onBack, nav }) => <Head back={onBack || nav.home} title={title} note={note} onClose={nav.close} />;
+/** The head while a long action runs: its progress in the lead, and Hide. */
+const RunHead = ({ title, state, nav }) => (
+  <Head lead={state === "running" ? <Ring spin sm c="busy" /> : <Dot st={state === "failed" ? "err" : "ok"} />} title={title} onClose={nav.close} closeLabel="Hide" />
+);
 
 // ------------------------------------------------------------------ signing in
 
@@ -54,17 +50,17 @@ export function SignIn() {
         <p className="t-figure">Bridge</p>
         <p className="muted" style={{ marginTop: 6 }}>Connect your sites, code and hosting, and keep them in sync.</p>
       </Widget>
-      {oneClick() && <Btn wide onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}>{I.github}Sign in with GitHub</Btn>}
+      {oneClick() && <Btn wide primary={!useToken} onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}>{I.github}Sign in with GitHub</Btn>}
       {useToken ? (
         <>
-          <Props><PropText k="GitHub token" type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
+          <Props><PropText k="GitHub token" icon={I.github} type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
           <Note>Create a token at <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Bridge" target="_blank" rel="noopener noreferrer">github.com</a> with repo and workflow. It stays in this browser.</Note>
-          <Btn wide onClick={go} disabled={busy}>{busy ? "Checking…" : "Continue"}</Btn>
+          <Btn wide primary onClick={go} disabled={busy}>{busy ? "Checking…" : "Continue"}</Btn>
         </>
       ) : (
-        <Note style={{ paddingBottom: 6 }}>
+        <Note>
           Bridge asks GitHub for your repositories and workflows. Your sign-in stays in this browser, and your blocks follow you to every device.{" "}
-          <button type="button" className="copy" onClick={() => setUseToken(true)}>Use a token instead</button>
+          <Inline onClick={() => setUseToken(true)}>Use a token instead</Inline>
         </Note>
       )}
       <Err>{err}</Err>
@@ -81,8 +77,8 @@ export function Welcome({ nav }) {
         <p className="muted" style={{ marginTop: 6 }}>Signed in as {S.me?.login}. Do you use Vercel too? Bridge can manage your sites' domains there.</p>
       </Widget>
       <VercelConnect />
-      <Btn wide onClick={nav.close}>{hasVercelToken() ? "Continue" : "Not now"}</Btn>
-      <Note style={{ paddingBottom: 6 }}>You can connect Vercel later from Account.</Note>
+      <Btn wide primary onClick={nav.close}>{hasVercelToken() ? "Continue" : "Not now"}</Btn>
+      <Note>You can connect Vercel later from Account.</Note>
     </div>
   );
 }
@@ -92,13 +88,13 @@ function VercelConnect() {
   const [t, setT] = useState("");
   const [, bump] = useState(0);
   if (hasVercelToken()) {
-    return <Props><PropValue k="Vercel" lead={<span style={{ color: "var(--muted)", display: "grid" }} className="sm-icon">{I.vercel}</span>}><span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Dot st="ok" />Connected <button type="button" className="copy" onClick={() => { setVercelToken(null); bump((x) => x + 1); changed(); }}>Forget</button></span></PropValue></Props>;
+    return <Props><PropValue k="Vercel" icon={I.vercel}><span className="m-status"><Dot st="ok" />Connected<Inline onClick={() => { setVercelToken(null); bump((x) => x + 1); changed(); }}>Forget</Inline></span></PropValue></Props>;
   }
   const save = () => { if (!t.trim()) return; setVercelToken(t.trim()); setT(""); bump((x) => x + 1); changed(); say("Vercel connected"); };
   return (
     <>
-      <Props><PropText k="Vercel token" type="password" value={t} onChange={setT} placeholder="Paste to connect" onEnter={save} name="vercel-token" /></Props>
-      <Note>Create one at <a href="https://vercel.com/account/tokens" target="_blank" rel="noopener noreferrer">vercel.com/account/tokens</a>. It stays in this browser. {t && <button type="button" className="copy" onClick={save}>Save</button>}</Note>
+      <Props><PropText k="Vercel token" icon={I.vercel} type="password" value={t} onChange={setT} placeholder="Paste to connect" onEnter={save} name="vercel-token" /></Props>
+      <Note>Create one at <a href="https://vercel.com/account/tokens" target="_blank" rel="noopener noreferrer">vercel.com/account/tokens</a>. It stays in this browser. {t && <Inline onClick={save}>Save</Inline>}</Note>
     </>
   );
 }
@@ -123,11 +119,11 @@ function Connected({ b, g, nav }) {
     return o && {
       key: l.id, st: o.st, title: <a href="#" onClick={(e) => { e.preventDefault(); nav.block(o.id); }}>{o.name}</a>,
       note: `${l.wire && l.st === "drawn" ? "Drawn by you" : out ? "Sends to" : "Gets from"} · ${KINDS[o.type].name}`,
-      end: l.wire ? <button type="button" className="copy" onClick={() => removeWire(l.from, l.to)}>Disconnect</button> : undefined,
+      end: l.wire ? <Inline onClick={() => removeWire(l.from, l.to)}>Disconnect</Inline> : undefined,
     };
   }).filter(Boolean);
   if (!rows.length) return null;
-  return <Widget label="Connected"><div style={{ marginTop: 10 }}><Rows items={rows} /></div></Widget>;
+  return <Section label="Connected"><Rows items={rows} /></Section>;
 }
 
 function FramerBlock({ b, g, nav }) {
@@ -136,19 +132,19 @@ function FramerBlock({ b, g, nav }) {
   return (
     <>
       {b.loose ? (
-        <Widget label="Not connected yet"><p style={{ marginTop: 8 }}>Connect it to a repository and Bridge exports the site there whenever you publish, then hosts it.</p></Widget>
+        <Callout title="Not connected yet">Connect it to a repository and Bridge exports the site there whenever you publish, then hosts it.</Callout>
       ) : (
-        <div className="grid2">
-          <Stat label="Published" figure={r?.publishedAt ? ago(r.publishedAt) : "–"} note={r?.build ? `Build ${r.build}` : "Waiting for the first export"} icon={I.clock} />
-          <Stat label="Pages" figure={p?.report ? p.report.pages.length : "–"} note={r ? `${r.cmsCollections ?? 0} CMS collections` : ""} icon={I.pages} />
-        </div>
+        <Stats>
+          <Stat label="Published" figure={r?.publishedAt ? ago(r.publishedAt) : "–"} note={r?.build ? `Build ${r.build}` : "Waiting for the first export"} />
+          <Stat label="Pages" figure={p?.report ? p.report.pages.length : "–"} note={r ? `${r.cmsCollections ?? 0} CMS collections` : ""} />
+        </Stats>
       )}
       <Connected b={b} g={g} nav={nav} />
-      <Btns>
-        <Btn onClick={() => nav.newFrom(b, "repo")}>Connect to a repository</Btn>
+      <Actions>
+        <Btn primary onClick={() => nav.newFrom(b, "repo")}>Connect to a repository</Btn>
         <Link href={b.url}>View site</Link>
         {b.loose && <Btn quiet onClick={() => { removeSite(b.url); nav.close(); }}>Remove block</Btn>}
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -160,20 +156,18 @@ function SiteRepo({ b, g, nav, ui }) {
   const [tab, setTab] = useState(ui.tab || "overview");
   return (
     <>
-      <div><Tabs items={TABS} value={tab} onChange={setTab} label="Show" /></div>
-      <div className="body">
-        {tab === "overview" && <SiteOverview p={p} b={b} g={g} nav={nav} />}
-        {tab === "pipeline" && <Pipeline p={p} />}
-        {tab === "activity" && <SiteActivity p={p} />}
-        {tab === "settings" && <SiteSettings p={p} />}
-      </div>
+      <Tabs items={TABS} value={tab} onChange={setTab} label="Show" fill />
+      {tab === "overview" && <SiteOverview p={p} b={b} g={g} nav={nav} />}
+      {tab === "pipeline" && <Pipeline p={p} />}
+      {tab === "activity" && <SiteActivity p={p} />}
+      {tab === "settings" && <SiteSettings p={p} />}
     </>
   );
 }
 
 function SiteOverview({ p, b, g, nav }) {
   const [pausing, setPausing] = useState(false);
-  if (!p.loaded) return <Widget><div className="busy-note"><Ring spin /><p>Reading {p.full} from GitHub…</p></div></Widget>;
+  if (!p.loaded) return <Callout lead={<Ring spin sm />} title={`Reading ${p.full} from GitHub…`} />;
   const m = model(p);
   const run = p.runs?.[0];
   const togglePause = async () => {
@@ -184,35 +178,32 @@ function SiteOverview({ p, b, g, nav }) {
   const copy = () => navigator.clipboard?.writeText(liveUrl(p)).then(() => say(`Copied ${host(liveUrl(p))}`), () => say(host(liveUrl(p)), ""));
   return (
     <>
-      <div className="grid2">
-        {m.why && (
-          <Widget label={m.why} className="alert span2">
-            <div className="busy-note" style={{ marginTop: 8 }}>
-              <p style={{ flex: 1 }}>{m.source === "err" ? "Bridge couldn't reach the published site." : m.live === "err" && !m.why.includes("failed") ? "The live site isn't answering." : "Your live site still shows the last good version."} The run log says exactly what happened.</p>
-              <Ring c="err" />
-            </div>
-            <div style={{ marginTop: 14 }}><Btns><Btn onClick={() => sync([p.full])}>Try again</Btn>{run && <Link href={run.html_url}>Run log</Link>}</Btns></div>
-          </Widget>
-        )}
-        {m.running && (
-          <Widget label={m.step} className="span2">
-            <div className="busy-note" style={{ marginTop: 8 }}><p style={{ flex: 1 }}>The live site stays up until the new version is ready.</p><Ring spin c="busy" /></div>
-            {m.since && <p className="t-note" style={{ marginTop: 10 }}>{since(m.since)}</p>}
-          </Widget>
-        )}
-        <Stat label="Pages" figure={p.report ? p.report.pages.length : "–"} note={p.report ? `${p.report.files} files · ${pub(p.report)?.cmsCollections ?? 0} CMS` : "After the first export"} icon={I.pages} />
-        <Stat label="Next check" figure={p.paused ? "Paused" : m.running ? "–" : countdown()} note={p.paused ? "Auto-sync is off" : "Every 15 min"} icon={I.clock} />
-      </div>
+      {m.why && (
+        <Callout tone="err" st="err" title={m.why}>
+          {m.source === "err" ? "Bridge couldn't reach the published site." : m.live === "err" && !m.why.includes("failed") ? "The live site isn't answering." : "Your live site still shows the last good version."} The run log says exactly what happened.
+        </Callout>
+      )}
+      {m.running && (
+        <Callout lead={<Ring spin sm c="busy" />} title={m.step}>
+          The live site stays up until the new version is ready.{m.since && ` ${since(m.since)}`}
+        </Callout>
+      )}
+      <Stats>
+        <Stat label="Pages" figure={p.report ? p.report.pages.length : "–"} note={p.report ? `${p.report.files} files · ${pub(p.report)?.cmsCollections ?? 0} CMS` : "After the first export"} />
+        <Stat label="Next check" figure={p.paused ? "Paused" : m.running ? "–" : countdown()} note={p.paused ? "Auto-sync is off" : "Every 15 min"} />
+      </Stats>
       <Connected b={b} g={g} nav={nav} />
       <RepoLinks full={p.full} />
-      <Btns>
-        <Btn onClick={() => sync([p.full])}>Sync now</Btn>
+      <Actions>
+        {/* Failed: trying again is the sync, so it takes Sync now's place. */}
+        {m.why ? <Btn primary onClick={() => sync([p.full])}>Try again</Btn> : <Btn primary onClick={() => sync([p.full])}>Sync now</Btn>}
+        {m.why && run && <Link href={run.html_url}>Run log</Link>}
         <Btn onClick={() => sync([p.full], false)}>Check now</Btn>
         <Btn quiet onClick={togglePause} disabled={pausing}>{p.paused ? "Resume auto-sync" : "Pause"}</Btn>
         <Btn quiet onClick={copy}>Copy address</Btn>
-        <Link href={`https://github.com/${p.full}`}>Open on GitHub</Link>
+        <Link href={`https://github.com/${p.full}`} quiet>Open on GitHub</Link>
         <Btn quiet onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -230,8 +221,8 @@ function Pipeline({ p }) {
   ];
   return (
     <>
-      <Widget><Rows items={rows} /></Widget>
-      <Btns><Btn onClick={() => sync([p.full])}>Sync now</Btn>{run && <Link href={run.html_url}>Run log</Link>}</Btns>
+      <Card><Rows items={rows} /></Card>
+      <Actions><Btn primary onClick={() => sync([p.full])}>Sync now</Btn>{run && <Link href={run.html_url}>Run log</Link>}</Actions>
     </>
   );
 }
@@ -245,8 +236,8 @@ function SiteActivity({ p }) {
   ];
   return (
     <>
-      <Widget><Rows items={items} /></Widget>
-      <Btns><Link href={`https://github.com/${p.full}/actions`}>All runs on GitHub</Link></Btns>
+      <Card><Rows items={items} /></Card>
+      <Actions><Link href={`https://github.com/${p.full}/actions`}>All runs on GitHub</Link></Actions>
     </>
   );
 }
@@ -274,20 +265,19 @@ function SiteSettings({ p }) {
   };
   return (
     <>
-      <Props>
-        <PropText k="Framer site" value={framerUrl} onChange={setFramerUrl} name="framer-url" />
-        <PropSelect k="Hosting" value={hostSel} onChange={setHost} name="host" options={[["pages", "GitHub Pages"], ["vercel", "Vercel"]]} />
+      <Props label="The site">
+        <PropText k="Framer site" icon={I.framer} value={framerUrl} onChange={setFramerUrl} name="framer-url" />
+        <PropSelect k="Hosting" icon={hostSel === "vercel" ? I.vercel : I.globe} value={hostSel} onChange={setHost} name="host" options={[["pages", "GitHub Pages"], ["vercel", "Vercel"]]} />
         {hostSel === "vercel" && <PropText k="Address on Vercel" value={vercelUrl} onChange={setVercelUrl} placeholder="If Bridge can't find it" name="vercel-url" />}
       </Props>
       <Note>{hostSel === "vercel" ? "Vercel hosts private repositories too. It deploys the site folder after every sync, once the repository is linked." : "Free for public repositories. Domains are on the GitHub Pages block."}</Note>
-      <p className="t-note" style={{ padding: "6px 10px 0", display: "flex", gap: 8, alignItems: "center" }}>Design project <Dot st={saved ? "ok" : ""} />{secrets ? (saved ? "Saved" : "Not added") : "Checking…"}</p>
-      <Props>
+      <Props label="Design project" end={<span className="m-status"><Dot st={saved ? "ok" : ""} />{secrets ? (saved ? "Saved" : "Not added") : "Checking…"}</span>}>
         <PropText k="Project link" value={project} onChange={setProject_} placeholder="framer.com/projects/…" name="project" />
         <PropText k="API key" type="password" value={apiKey} onChange={setApiKey} placeholder={saved ? "Paste to replace" : "Paste to add"} name="api-key" />
       </Props>
       <Note>Adds the whole Framer project to the repository on every sync. In Framer, open the project, then Settings, API Keys. Both are stored encrypted in the repository; Bridge can't read them back. Saving exports the site again.</Note>
       <Err>{err}</Err>
-      <Btns><Btn onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Btn></Btns>
+      <Actions><Btn primary onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Btn></Actions>
     </>
   );
 }
@@ -319,13 +309,13 @@ function RepoLinks({ full }) {
       key: l.id, st,
       title: dir === "in" ? `${l.repo}${l.path ? "/" + l.path : ""} → ${l.into}/` : `${l.path ? l.path + "/" : "Everything"} → ${l.dest}/${l.into}`,
       note: `${words} · ${l.branch || "default branch"} · ${c ? `updated ${dayFmt(c.commit.committer.date)}` : "not copied yet"}`,
-      end: <button type="button" className="copy" disabled={busy} onClick={() => doUnlink(l)}>{armed === l.id ? "Stop copying? The folder stays" : "Unlink"}</button>,
+      end: <Inline disabled={busy} onClick={() => doUnlink(l)}>{armed === l.id ? "Stop copying? The folder stays" : "Unlink"}</Inline>,
     };
   };
   return (
     <>
-      {into.length > 0 && <Widget label="Copies in"><div style={{ marginTop: 10 }}><Rows items={into.map((l) => row(l, "in"))} /></div></Widget>}
-      {from.length > 0 && <Widget label="Copied out"><div style={{ marginTop: 10 }}><Rows items={from.map((l) => row(l, "out"))} /></div></Widget>}
+      {into.length > 0 && <Section label="Copies in"><Rows items={into.map((l) => row(l, "in"))} /></Section>}
+      {from.length > 0 && <Section label="Copied out"><Rows items={from.map((l) => row(l, "out"))} /></Section>}
     </>
   );
 }
@@ -338,16 +328,16 @@ function RepoBlock({ b, g, nav }) {
     <>
       <RepoFacts b={b} g={g} nav={nav} />
       {!linked && !b.info?.host && (
-        <Widget label="Not linked yet"><p style={{ marginTop: 8 }}>Drag its dot to another repository to copy a folder there on every push.</p></Widget>
+        <Callout title="Not linked yet">Drag its dot to another repository to copy a folder there on every push.</Callout>
       )}
       <Connected b={b} g={g} nav={nav} />
       <RepoLinks full={b.full} />
-      <Btns>
-        {d?.links.pull.length > 0 && <Btn onClick={() => pull(b.full)}>Copy now</Btn>}
-        <Btn onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
+      <Actions>
+        {d?.links.pull.length > 0 && <Btn primary onClick={() => pull(b.full)}>Copy now</Btn>}
+        <Btn primary={!(d?.links.pull.length > 0)} onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
         <Link href={`https://github.com/${b.full}`}>Open on GitHub</Link>
         {b.loose && <Btn quiet onClick={() => { removeRepoSource(b.full); nav.close(); }}>Remove block</Btn>}
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -355,7 +345,7 @@ function RepoBlock({ b, g, nav }) {
 function HostBlock({ b, g, nav }) {
   const p = S.projects.get(b.project);
   const [open, setOpen] = useState(false);
-  if (!p?.loaded) return <Widget><div className="busy-note"><Ring spin /><p>Reading from GitHub…</p></div></Widget>;
+  if (!p?.loaded) return <Callout lead={<Ring spin sm />} title="Reading from GitHub…" />;
   const m = model(p), url = liveUrl(p), vercel = onVercel(p);
   const deploys = vercel
     ? (p.vercelDeploys || []).map((s, i) => ({ key: i, st: s.state === "success" ? "ok" : s.state === "pending" ? "busy" : "err", title: s.description || "Deploy", note: s.target_url ? host(s.target_url) : "", end: ago(s.updated_at || s.created_at) }))
@@ -363,30 +353,28 @@ function HostBlock({ b, g, nav }) {
   return (
     <>
       {vercel && !p.vercelLinked && (
-        <Widget label="Link the repository to Vercel">
-          <p style={{ marginTop: 8 }}>Once, on Vercel: set Root Directory to <b style={{ fontWeight: 400 }}>site</b> (Vercel may suggest app) and click Deploy. From then on Vercel deploys every sync.</p>
-          <div style={{ marginTop: 14 }}><Btns><Link href={vercelImportUrl(p.full)} quiet={false}>Link to Vercel</Link></Btns></div>
-        </Widget>
+        <>
+          <Callout lead={<Icon>{I.vercel}</Icon>} title="Link the repository to Vercel">Once, on Vercel: set Root Directory to site (Vercel may suggest app) and click Deploy. From then on Vercel deploys every sync.</Callout>
+          <Actions><Link href={vercelImportUrl(p.full)}>Link to Vercel</Link></Actions>
+        </>
       )}
       {vercel && p.vercelLinked && p.lastDeploy && p.vercelOtherFolder && (
-        <Widget label="Vercel is serving another folder" className="alert"><p style={{ marginTop: 8 }}>In the project's settings on Vercel, set Root Directory to site and Framework Preset to Other, then redeploy.</p></Widget>
+        <Callout tone="err" st="err" title="Vercel is serving another folder">In the project's settings on Vercel, set Root Directory to site and Framework Preset to Other, then redeploy.</Callout>
       )}
       {vercel && p.vercelLinked && p.lastDeploy && !p.liveUp && !p.vercelOtherFolder && (
-        <Widget label="Can't find the site on Vercel"><p style={{ marginTop: 8 }}>If Vercel gave it another address, add it in the repository's Settings.</p></Widget>
+        <Callout st="busy" title="Can't find the site on Vercel">If Vercel gave it another address, add it in the repository's Settings.</Callout>
       )}
-      {b.dataDown && <Widget label={`Up, but ${b.dataDown} isn't answering`} className="alert"><p style={{ marginTop: 8 }}>The site loads; anything that needs its data doesn't work until it's back.</p></Widget>}
-      <div className="stack">
-        <Stat label="Serving at" figure={host(url)} note={m.live === "ok" ? "Online" : m.live === "err" ? (p.pages?.missing ? "GitHub Pages is off" : "Not answering") : m.live === "busy" ? "Updating" : "Not yet"} icon={I.globe} />
-        <Expand label="Deploys" figure={m.deploy === "busy" ? "Deploying" : p.lastDeploy ? "Ready" : "None yet"} note={p.lastDeploy ? `Last one ${ago(p.lastDeploy)} · after every sync` : "After the first sync"} open={open} onToggle={() => setOpen((o) => !o)}>
-          {deploys.length ? <Rows items={deploys} /> : <p className="t-note">No deploys yet.</p>}
-        </Expand>
-      </div>
+      {b.dataDown && <Callout tone="err" st="err" title={`Up, but ${b.dataDown} isn't answering`}>The site loads; anything that needs its data doesn't work until it's back.</Callout>}
+      <Stats><Stat label="Serving at" figure={host(url)} note={m.live === "ok" ? "Online" : m.live === "err" ? (p.pages?.missing ? "GitHub Pages is off" : "Not answering") : m.live === "busy" ? "Updating" : "Not yet"} /></Stats>
+      <Expand label="Deploys" figure={m.deploy === "busy" ? "Deploying" : p.lastDeploy ? "Ready" : "None yet"} note={p.lastDeploy ? `Last one ${ago(p.lastDeploy)} · after every sync` : "After the first sync"} open={open} onToggle={() => setOpen((o) => !o)}>
+        {deploys.length ? <Rows items={deploys} /> : <Rows items={[{ title: "No deploys yet." }]} />}
+      </Expand>
       <Connected b={b} g={g} nav={nav} />
-      <Btns>
-        <Btn onClick={() => nav.newFrom(b, "domain")}>Add a domain</Btn>
+      <Actions>
+        <Btn primary onClick={() => nav.newFrom(b, "domain")}>Add a domain</Btn>
         <Link href={url}>View site</Link>
         {!g.links.some((l) => l.to === b.id && g.blocks.get(l.from)?.type === "supabase") && <Btn quiet onClick={() => nav.dataFor(b)}>Connect Supabase</Btn>}
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -406,25 +394,27 @@ function DomainBlock({ b, g, nav }) {
   const copy = (v) => navigator.clipboard?.writeText(v).then(() => say("Copied"), () => {});
   return (
     <>
-      {!c ? <Widget><div className="busy-note"><Ring spin /><p>Checking its DNS…</p></div></Widget>
-        : c.ok ? <Stat label="DNS" figure="Points here" note={`HTTPS follows within the hour · ${onVercel(p) ? "Vercel" : "GitHub Pages"}`} icon={I.domain} />
+      {!c ? <Callout lead={<Ring spin sm />} title="Checking its DNS…" />
+        : c.ok ? <Stats><Stat label="DNS" figure="Points here" note={`HTTPS follows within the hour · ${onVercel(p) ? "Vercel" : "GitHub Pages"}`} /></Stats>
         : (
-          <Widget label={c.serves ? `Points to ${c.serves}` : "Not set up yet"} icon={I.domain}>
-            <p style={{ marginTop: 8 }}>At {c.provider}, for {c.root}, {c.replace ? <>replace the records for <b style={{ fontWeight: 400 }}>{c.name}</b> with</> : <>add these records for <b style={{ fontWeight: 400 }}>{c.name}</b></>}:</p>
-            <div className="records">
-              {c.records.map((r, i) => (
-                <span key={i} style={{ display: "contents" }}><span className="t-note">{r.type}</span><span>{c.name}</span><span className="clip">{r.value}</span><button type="button" className="copy" onClick={() => copy(r.value)}>Copy</button></span>
-              ))}
-            </div>
-            <p className="t-note" style={{ marginTop: 10 }}>Now: {c.now}. Email records stay as they are.</p>
-          </Widget>
+          <Callout st={b.st} title={c.serves ? `Points to ${c.serves}` : "Not set up yet"}
+            more={<>
+              <div className="records">
+                {c.records.map((r, i) => (
+                  <span key={i} style={{ display: "contents" }}><span className="t-note">{r.type}</span><span>{c.name}</span><span className="clip">{r.value}</span><Inline onClick={() => copy(r.value)}>Copy</Inline></span>
+                ))}
+              </div>
+              <p className="t-note">Now: {c.now}. Email records stay as they are.</p>
+            </>}>
+            At {c.provider}, for {c.root}, {c.replace ? <>replace the records for {c.name} with</> : <>add these records for {c.name}</>}:
+          </Callout>
         )}
       <Connected b={b} g={g} nav={nav} />
       <Err>{err}</Err>
-      <Btns>
-        <Btn onClick={check}>Check again</Btn>
+      <Actions>
+        <Btn primary onClick={check}>Check again</Btn>
         <Btn quiet onClick={remove}>{armed ? `Remove ${b.domain}?` : "Remove domain"}</Btn>
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -453,26 +443,22 @@ export function Choose({ ui, nav, g, phone }) {
   if (!kind && !phone) return <AddPill nav={nav} />;
   if (!kind) {
     return (
-      <div className="v">
-        <Head label="New block" onBack={nav.cancelNew} nav={nav} />
-        {from && <Note style={{ paddingTop: 4 }}>What should {from.name} connect to?</Note>}
-        <div className="tiles">
+      <View head={<BackHead title="New block" note={from && `From ${from.name}`} onBack={nav.cancelNew} nav={nav} />}>
+        {from && <Note>What should {from.name} connect to?</Note>}
+        <div className="m-list">
           {allowed.map((t) => (
-            <button key={t} type="button" className="tile" onClick={() => setKind(t)}>
-              <span className="icon">{kindIcon(t)}</span><span>{KINDS[t].name}</span><span className="t-note">{KINDS[t].what}</span>
-            </button>
+            <Item key={t} under lead={<span className={`c-${KINDS[t].cat}`}><Chip type={t} /></span>} title={KINDS[t].name} note={KINDS[t].what} onClick={() => setKind(t)} />
           ))}
         </div>
         {!from && <Note>Hosting and domains come from a repository: Bridge finds where a repository is hosted, or connect a site to one, then drag from its blocks.</Note>}
-      </div>
+      </View>
     );
   }
   if (kind === "supabase") {
     return (
-      <div className="v">
-        <Head label="Supabase" onBack={back} nav={nav} />
+      <View head={<BackHead title="Supabase" note="New block" onBack={back} nav={nav} />}>
         <SupabasePick to={pend?.to} from={from} nav={nav} g={g} />
-      </div>
+      </View>
     );
   }
   const query = q.trim().toLowerCase();
@@ -501,20 +487,19 @@ export function Choose({ ui, nav, g, phone }) {
     } catch (e) { setErr(kind === "domain" ? domainError(e) : e.message); setBusy(false); }
   };
   return (
-    <div className="v">
-      <Head label={KINDS[kind].name} onBack={back} nav={nav} />
+    <View head={<BackHead title={KINDS[kind].name} note={from ? `From ${from.name}` : "New block"} onBack={back} nav={nav} />}>
       {kind === "framer" || kind === "domain" ? (
         <>
-          <Props><PropText k={kind === "framer" ? "Published site" : "Domain"} value={typed} onChange={setTyped} placeholder={kind === "framer" ? "yoursite.framer.website" : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
+          <Props><PropText k={kind === "framer" ? "Published site" : "Domain"} icon={kindIcon(kind)} value={typed} onChange={setTyped} placeholder={kind === "framer" ? "yoursite.framer.website" : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
           <Note>{kind === "framer" ? "The address visitors see, not the editor link." : "Bridge then shows the DNS records to add where your domain is managed, and checks them."}</Note>
           {kind === "domain" && <DomainSuggest p={S.projects.get(from?.project)} onPick={setTyped} />}
           <Err>{err}</Err>
-          <Btns><Btn onClick={addTyped} disabled={busy}>{busy ? "Adding…" : "Add"}</Btn></Btns>
+          <Actions><Btn primary onClick={addTyped} disabled={busy}>{busy ? "Adding…" : "Add"}</Btn></Actions>
         </>
       ) : (
         <>
-          <label className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your repositories" autoFocus aria-label="Search your repositories" /></label>
-          <div className="stack">
+          <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
+          <div className="m-list">
             {(fromSite || from?.type === "repo") && <Pick icon={I.plus} note={fromSite ? suggestName(from.url) : "Private"} onClick={() => pickRepo(null, true)}>New repository</Pick>}
             {repos.slice(0, 30).map((r) => <Pick key={r.id || r.full_name} icon={I.repo} note={r.private ? "Private" : "Public"} onClick={() => pickRepo(r.full_name)}>{r.full_name}</Pick>)}
             {!S.allRepos.length && <Note>{S.scanning ? "Loading your repositories…" : "No repositories found."}</Note>}
@@ -525,7 +510,7 @@ export function Choose({ ui, nav, g, phone }) {
           <Err>{err}</Err>
         </>
       )}
-    </div>
+    </View>
   );
 }
 
@@ -533,7 +518,7 @@ function DomainSuggest({ p, onPick }) {
   const [d, setD] = useState(null);
   useEffect(() => { if (p) framerDomain(p, []).then(setD, () => {}); }, [p?.full]);
   if (!d) return null;
-  return <Note>The Framer site is published on {d[0]}. <button type="button" className="copy" onClick={() => onPick(d[0])}>Use it</button></Note>;
+  return <Note>The Framer site is published on {d[0]}. <Inline onClick={() => onPick(d[0])}>Use it</Inline></Note>;
 }
 
 /** Connect a published site to a repository: the details, then the steps as they run. */
@@ -565,27 +550,25 @@ export function Setup({ ui, nav }) {
   };
   if (state !== "form") {
     return (
-      <div className="v">
-        <div className="vhead"><span style={{ flex: 1, padding: "0 10px" }} className="t-note">Connecting {host(s.framerUrl)}</span><Close onClick={nav.close} label="Hide" /></div>
+      <View head={<RunHead title={`Connecting ${host(s.framerUrl)}`} state={state === "running" || state === "failed" ? state : "done"} nav={nav} />}>
         {steps.view}
-        {state.startsWith("done:") && <Btns><Btn onClick={() => nav.block(`r:${state.slice(5)}`)}>Done</Btn></Btns>}
-        {state === "failed" && <Btns><Btn onClick={() => { steps.reset(); setState("form"); }}>Back</Btn></Btns>}
-      </div>
+        {state.startsWith("done:") && <Actions><Btn primary onClick={() => nav.block(`r:${state.slice(5)}`)}>Done</Btn></Actions>}
+        {state === "failed" && <Actions><Btn primary onClick={() => { steps.reset(); setState("form"); }}>Back</Btn></Actions>}
+      </View>
     );
   }
   return (
-    <div className="v">
-      <Head label="Connect a site" onBack={() => nav.back()} nav={nav} />
+    <View head={<BackHead title="Connect a site" onBack={() => nav.back()} nav={nav} />}>
       <Props>
-        <PropValue k="Framer site">{host(s.framerUrl)}</PropValue>
-        {s.isNew ? <PropText k="New repository" value={name} onChange={setName} name="repo-name" /> : <PropValue k="Repository">{s.full}</PropValue>}
+        <PropValue k="Framer site" icon={I.framer}>{host(s.framerUrl)}</PropValue>
+        {s.isNew ? <PropText k="New repository" icon={I.repo} value={name} onChange={setName} name="repo-name" /> : <PropValue k="Repository" icon={I.repo}>{s.full}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
-        {!vercel && <PropText k="Custom domain" value={domain} onChange={setDomain} placeholder="Optional" name="domain" />}
+        {!vercel && <PropText k="Custom domain" icon={I.domain} value={domain} onChange={setDomain} placeholder="Optional" name="domain" />}
       </Props>
       <Note>{vercel ? "A private repository is hosted on Vercel, since GitHub Pages on a private repository needs a paid GitHub plan. After the first sync, link it to Vercel with one click." : `Hosted free on GitHub Pages${domain ? "" : `, at ${S.me?.login?.toLowerCase()}.github.io/${s.isNew ? name || "…" : s.full?.split("/")[1]}`}. Bridge commits a sync workflow that checks for a new publish every 15 minutes.`}</Note>
       <Err>{err}</Err>
-      <Btns><Btn onClick={go}>Connect</Btn><Btn quiet onClick={nav.cancelNew}>Cancel</Btn></Btns>
-    </div>
+      <Actions><Btn primary onClick={go}>Connect</Btn><Btn quiet onClick={nav.cancelNew}>Cancel</Btn></Actions>
+    </View>
   );
 }
 
@@ -632,30 +615,28 @@ export function LinkSetup({ ui, nav }) {
   };
   if (state !== "form") {
     return (
-      <div className="v">
-        <div className="vhead"><span style={{ flex: 1, padding: "0 10px" }} className="t-note">Linking {s.src.split("/")[1]}</span><Close onClick={nav.close} label="Hide" /></div>
+      <View head={<RunHead title={`Linking ${s.src.split("/")[1]}`} state={state === "running" || state === "failed" ? state : "done"} nav={nav} />}>
         {steps.view}
-        {state.startsWith("done:") && <Btns><Btn onClick={() => nav.block(`r:${state.slice(5)}`)}>Done</Btn></Btns>}
-        {state === "failed" && <Btns><Btn onClick={() => { steps.reset(); setState("form"); }}>Back</Btn></Btns>}
-      </div>
+        {state.startsWith("done:") && <Actions><Btn primary onClick={() => nav.block(`r:${state.slice(5)}`)}>Done</Btn></Actions>}
+        {state === "failed" && <Actions><Btn primary onClick={() => { steps.reset(); setState("form"); }}>Back</Btn></Actions>}
+      </View>
     );
   }
   return (
-    <div className="v">
-      <Head label="Copy a folder" onBack={() => nav.back()} nav={nav} />
+    <View head={<BackHead title="Copy a folder" onBack={() => nav.back()} nav={nav} />}>
       <Props>
-        <PropValue k="From">{s.src}</PropValue>
+        <PropValue k="From" icon={I.repo}>{s.src}</PropValue>
         {branches === null ? <PropValue k="Branch">Loading…</PropValue>
           : <PropSelect k="Branch" value={branch} onChange={setBranch} name="branch" options={(branches.length ? branches : [""]).map((x) => [x, x || "Couldn't load branches"])} />}
         <PropText k="Folder to copy" value={from} onChange={onFrom} placeholder="Whole repository" name="path" />
-        {s.isNew ? <PropText k="New repository" value={name} onChange={setName} placeholder="new-repository" name="dest-name" /> : <PropValue k="To">{s.dest}</PropValue>}
+        {s.isNew ? <PropText k="New repository" icon={I.repo} value={name} onChange={setName} placeholder="new-repository" name="dest-name" /> : <PropValue k="To" icon={I.repo}>{s.dest}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
         <PropText k="Into folder" value={into} onChange={(v) => { setTouched(true); setInto(v); }} name="into" />
       </Props>
       <Note>Every push to the branch copies the folder over, replacing what's in the destination folder. Bridge stores your GitHub access as an encrypted secret in both repositories so they can reach each other.</Note>
       <Err>{err}</Err>
-      <Btns><Btn onClick={go}>Link</Btn><Btn quiet onClick={nav.cancelNew}>Cancel</Btn></Btns>
-    </div>
+      <Actions><Btn primary onClick={go}>Link</Btn><Btn quiet onClick={nav.cancelNew}>Cancel</Btn></Actions>
+    </View>
   );
 }
 
@@ -668,16 +649,15 @@ export function Activity({ nav }) {
     ...[...S.linkRepos.values()].filter((d) => d.loaded).flatMap(linkActivity),
   ].sort((a, b) => (a.dot === "busy" ? -1 : b.dot === "busy" ? 1 : new Date(b.when) - new Date(a.when))).slice(0, 12);
   return (
-    <div className="v">
-      <Head label="Activity" nav={nav} />
-      <Widget>
+    <View head={<BackHead title="Activity" note="Every project" nav={nav} />}>
+      <Card>
         <Rows items={[
           { st: "", title: `Next check in ${countdown()}` },
           ...items.map((i, k) => ({ key: k, st: i.dot, title: i.title, note: i.meta, href: i.href })),
         ]} />
-      </Widget>
+      </Card>
       {!items.length && <Note>Nothing yet. Connect a site and its first sync shows here.</Note>}
-    </div>
+    </View>
   );
 }
 
@@ -690,27 +670,21 @@ export function applyTheme(t = store.get(THEME_KEY)) {
 export function Account({ nav }) {
   const [theme, setTheme] = useState(store.get(THEME_KEY) || "auto");
   const pick = (t) => { setTheme(t); if (t === "auto") store.del(THEME_KEY); else store.set(THEME_KEY, t); applyTheme(t); };
-  const sw = (k, t, n) => ({ lead: <i style={{ width: 22, height: 2.5, borderRadius: 2, background: `var(--k-${k})`, flex: "none" }} />, title: t, note: n });
+  const sw = (k, t, n) => ({ lead: <i className="m-swatch" style={{ background: `var(--k-${k})` }} />, title: t, note: n });
   return (
-    <div className="v">
-      <Head label="Account" nav={nav} />
-      <Widget label="Signed in with GitHub">
-        <p className="t-figure clip" style={{ marginTop: 22 }}>{S.me?.login}</p>
-        <p className="t-note" style={{ marginTop: 4 }}>{S.accountId ? "Your blocks follow you to every device." : "Signed in with a token, kept in this browser."}</p>
-      </Widget>
-      <Props><PropValue k="Appearance"><Tabs items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></PropValue></Props>
+    <View head={<BackHead title="Account" note={S.me?.login} nav={nav} />}>
+      <Stats><Stat label="Signed in with GitHub" figure={S.me?.login} note={S.accountId ? "Your blocks follow you to every device." : "Signed in with a token, kept in this browser."} /></Stats>
+      <Props><PropTabs k="Appearance" items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></Props>
       <VercelConnect />
       <SupabaseConnect />
-      <Widget label="Cables: the colour of what flows through them">
-        <div style={{ marginTop: 12 }}>
-          <Rows items={[
-            sw("design", "Design", "Framer, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"),
-            { lead: <i style={{ width: 7, height: 16, borderRadius: 2.5, background: "var(--tie)", margin: "0 7px", flex: "none" }} />, title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut." },
-          ]} />
-        </div>
-      </Widget>
+      <Section label="Cables: the colour of what flows through them">
+        <Rows items={[
+          sw("design", "Design", "Framer, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"),
+          { lead: <i className="m-swatch tie" />, title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut." },
+        ]} />
+      </Section>
       <Note>On the canvas: scroll to move, pinch or ⌘-scroll to zoom, F to fit, ⌘K opens this bar.</Note>
-      <Btns><Btn quiet onClick={signOut}>Sign out</Btn></Btns>
-    </div>
+      <Actions><Btn quiet onClick={signOut}>Sign out</Btn></Actions>
+    </View>
   );
 }

@@ -11,6 +11,9 @@ export const I = {
     </svg>
   ),
   x: svg(<path d="M1 1l10 10M11 1 1 11" />, "0 0 12 12"),
+  back: svg(<path d="M8 1 3 6l5 5" />, "0 0 12 12"),
+  down: svg(<path d="M1 4l5 5 5-5" />, "0 0 12 12"),
+  next: svg(<path d="M4 1l5 5-5 5" />, "0 0 12 12"),
   plus: svg(<path d="M10 4v12M4 10h12" />),
   search: svg(<><circle cx="7" cy="7" r="4.8" /><path d="M10.6 10.6 14.5 14.5" /></>, "0 0 16 16"),
   clock: svg(<><circle cx="10" cy="10" r="7.5" /><path d="M10 6v4l2.5 2" /></>),
@@ -30,5 +33,3 @@ export const I = {
 
 /** The icon for a kind of block. */
 export const kindIcon = (type) => ({ framer: I.framer, repo: I.repo, pages: I.globe, vercel: I.vercel, domain: I.domain, supabase: I.data })[type];
-/** The same icon at 18px for lists. */
-export const small = (icon) => <span style={{ width: 18, height: 18, display: "grid" }} className="sm-icon">{icon}</span>;

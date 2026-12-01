@@ -3,7 +3,7 @@
 // progress through step(text), which returns { done(note), fail(note) }.
 
 import {
-  gh, commitFiles, enablePages, readConfig, readLinks, linksFile, configFile, putSecret, templates, friendly, getToken,
+  gh, commitFiles, enablePages, readConfig, readLinks, topLevel, linksFile, configFile, putSecret, templates, friendly, getToken,
   WORKFLOW_FILE, WORKFLOW_PATH, CONFIG_PATH, EXPORTER_PATH, PROJECT_TOOL_PATH, REACT_TOOL_PATH, LEGACY, SECRET,
   LINKS_PATH, PULL_WORKFLOW, NOTIFY_WORKFLOW, LINKS_TOOL_PATH, SYNC_SECRET,
 } from "./github.js";
@@ -56,7 +56,10 @@ function latest() {
 export async function updateTools(full, config) {
   if (!config || config.legacy) return false;
   const { files, shas } = await latest();
+  // Only folders that are there: a missing one would be a 404 on every visit.
+  const names = await topLevel(full);
   const listing = async (dir) => {
+    if (!names.has(dir.split("/")[0])) return [];
     try { return await gh(`/repos/${full}/contents/${dir}`); } catch (err) { if (err.status === 404) return []; throw err; }
   };
   const have = Object.fromEntries([...(await listing("tools")), ...(await listing(".github/workflows"))].map((f) => [f.path, f.sha]));

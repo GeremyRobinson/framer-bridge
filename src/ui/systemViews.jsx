@@ -6,18 +6,16 @@ import { S, say, changed, addData, removeData, setImpact, setSize, removeWire, a
 import { supa, loadSupabase, loadRepo, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE } from "../lib/systems.js";
 import { KINDS, defaultSize } from "../lib/graph.js";
 import { ago, host } from "../lib/format.js";
-import { Dot, Ring, Btn, Btns, Link, Widget, Stat, Props, PropText, PropValue, Rows, Pick, Tabs } from "./masters.jsx";
+import { Dot, Ring, Btn, Actions, Link, Inline, Section, Callout, Stats, Stat, Props, PropText, PropValue, PropTabs, Rows, Pick, Note, Err } from "./masters.jsx";
 import { I } from "./icons.jsx";
-
-const Note = ({ children, style }) => <p className="t-note" style={{ padding: "0 10px", ...style }}>{children}</p>;
-const Err = ({ children }) => (children ? <p className="t-note err-text" style={{ padding: "0 10px" }} role="alert">{children}</p> : null);
+import { Chip } from "./Widgets.jsx";
 
 const SIZE_NAMES = { s: "Small", m: "Medium", l: "Large" };
 /** How big the block is on the canvas. */
 export function SizePicker({ b }) {
   const sizes = KINDS[b.type].sizes;
   if (sizes.length < 2) return null;
-  return <Props><PropValue k="Size on the canvas"><Tabs items={sizes.map((x) => [x, SIZE_NAMES[x]])} value={b.size} onChange={(v) => setSize(b.id, v, defaultSize(b))} label="Size" /></PropValue></Props>;
+  return <Props label="On the canvas"><PropTabs k="Size" items={sizes.map((x) => [x, SIZE_NAMES[x]])} value={b.size} onChange={(v) => setSize(b.id, v, defaultSize(b))} label="Size" /></Props>;
 }
 
 /** The Supabase access token, kept in this browser. */
@@ -25,7 +23,7 @@ export function SupabaseConnect({ onDone }) {
   const [t, setT] = useState("");
   const [, bump] = useState(0);
   if (hasSupabaseToken()) {
-    return <Props><PropValue k="Supabase" lead={<span style={{ color: "var(--muted)", display: "grid" }} className="sm-icon">{I.data}</span>}><span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Dot st="ok" />Connected <button type="button" className="copy" onClick={() => { setSupabaseToken(null); bump((x) => x + 1); }}>Forget</button></span></PropValue></Props>;
+    return <Props><PropValue k="Supabase" icon={I.data}><span className="m-status"><Dot st="ok" />Connected<Inline onClick={() => { setSupabaseToken(null); bump((x) => x + 1); }}>Forget</Inline></span></PropValue></Props>;
   }
   const save = () => {
     const v = t.trim();
@@ -35,8 +33,8 @@ export function SupabaseConnect({ onDone }) {
   };
   return (
     <>
-      <Props><PropText k="Supabase token" type="password" value={t} onChange={setT} placeholder="sbp_… paste to connect" onEnter={save} name="supabase-token" /></Props>
-      <Note>Create one at <a href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">supabase.com/dashboard/account/tokens</a>. It stays in this browser; Bridge only reads status and counts with it. {t && <button type="button" className="copy" onClick={save}>Save</button>}</Note>
+      <Props><PropText k="Supabase token" icon={I.data} type="password" value={t} onChange={setT} placeholder="sbp_… paste to connect" onEnter={save} name="supabase-token" /></Props>
+      <Note>Create one at <a href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">supabase.com/dashboard/account/tokens</a>. It stays in this browser; Bridge only reads status and counts with it. {t && <Inline onClick={save}>Save</Inline>}</Note>
     </>
   );
 }
@@ -52,7 +50,7 @@ export function SupabasePick({ to, from, nav, g }) {
   if (!hasSupabaseToken()) {
     return (
       <>
-        <Note style={{ paddingTop: 4 }}>Bridge reads your Supabase projects with an access token.</Note>
+        <Note>Bridge reads your Supabase projects with an access token.</Note>
         <SupabaseConnect onDone={() => { bump((x) => x + 1); load(); }} />
       </>
     );
@@ -68,8 +66,8 @@ export function SupabasePick({ to, from, nav, g }) {
   };
   return (
     <>
-      {target && <Note style={{ paddingTop: 4 }}>Which Supabase project does {target.name} use?</Note>}
-      <div className="stack">
+      {target && <Note>Which Supabase project does {target.name} use?</Note>}
+      <div className="m-list">
         {!list && !err && <Note>Loading your projects…</Note>}
         {sorted.map((p) => {
           const on = S.data.some((d) => d.ref === p.ref);
@@ -97,27 +95,29 @@ export function SupabaseBlock({ b, nav, Connected, g }) {
   return (
     <>
       {st === "err" && (
-        <Widget label={words} className="alert">
-          <p style={{ marginTop: 8 }}>{b.impact || "Anything that reads or writes its data stops until it's back."}</p>
-          {feeds.length > 0 && <p className="t-note" style={{ marginTop: 8 }}>{feeds.map((f) => f.name).join(", ")} {feeds.length === 1 ? "stays" : "stay"} up, but can't reach their data.</p>}
-          {words === "Paused" && <p className="t-note" style={{ marginTop: 8 }}>Supabase pauses free projects after a week without use. Restore it on Supabase; it takes a few minutes.</p>}
-        </Widget>
+        <Callout tone="err" st="err" title={words}
+          more={(feeds.length > 0 || words === "Paused") && <>
+            {feeds.length > 0 && <p className="t-note">{feeds.map((f) => f.name).join(", ")} {feeds.length === 1 ? "stays" : "stay"} up, but can't reach their data.</p>}
+            {words === "Paused" && <p className="t-note">Supabase pauses free projects after a week without use. Restore it on Supabase; it takes a few minutes.</p>}
+          </>}>
+          {b.impact || "Anything that reads or writes its data stops until it's back."}
+        </Callout>
       )}
-      <div className="grid2">
-        <Stat label="Status" figure={words} note={s?.checkedAt ? `Checked ${ago(s.checkedAt)} · every minute` : "Checking"} icon={I.clock} />
-        <Stat label="People" figure={s?.usage ? String(s.usage.users) : "–"} note={s?.usage ? `${s.usage.active7} this week · ${s.usage.new7} new` : ""} icon={I.data} />
-      </div>
-      {rows.length > 0 && <Widget label="What it's used for"><div style={{ marginTop: 10 }}><Rows items={rows} /></div></Widget>}
+      <Stats>
+        <Stat label="Status" figure={words} note={s?.checkedAt ? `Checked ${ago(s.checkedAt)} · every minute` : "Checking"} />
+        <Stat label="People" figure={s?.usage ? String(s.usage.users) : "–"} note={s?.usage ? `${s.usage.active7} this week · ${s.usage.new7} new` : ""} />
+      </Stats>
+      {rows.length > 0 && <Section label="What it's used for"><Rows items={rows} /></Section>}
       {s?.health?.services?.length > 0 && st !== "ok" && <Note>{s.health.services.map((x) => `${SERVICE[x.name] || x.name}: ${x.healthy ? "answering" : "not answering"}`).join(" · ")}</Note>}
       <Props><PropText k="If it stops" value={impact} onChange={setImpact_} onEnter={saveImpact} placeholder="What stops working, in a line" name="impact" /></Props>
-      <Note>Shown on the canvas when it isn't answering, so you know what's affected. {impact !== (b.impact || "") && <button type="button" className="copy" onClick={saveImpact}>Save</button>}</Note>
+      <Note>Shown on the canvas when it isn't answering, so you know what's affected. {impact !== (b.impact || "") && <Inline onClick={saveImpact}>Save</Inline>}</Note>
       {Connected}
       {!feeds.length && <Note>Drag its dot to the hosting block of the app that uses it.</Note>}
-      <Btns>
-        <Btn onClick={check} disabled={checking}>{checking ? "Checking…" : "Check now"}</Btn>
+      <Actions>
+        <Btn primary onClick={check} disabled={checking}>{checking ? "Checking…" : "Check now"}</Btn>
         <Link href={`https://supabase.com/dashboard/project/${b.ref}`}>Open in Supabase</Link>
         <Btn quiet onClick={() => { removeData(b.ref); nav.close(); }}>Remove block</Btn>
-      </Btns>
+      </Actions>
       {s?.err && <Err>{s.err}</Err>}
     </>
   );
@@ -126,21 +126,21 @@ export function SupabaseBlock({ b, nav, Connected, g }) {
 /** What a repository is: its version, last push, and whether it uses Supabase. */
 export function RepoFacts({ b, g, nav }) {
   const i = b.info;
-  if (!i?.loaded) return <Widget><div className="busy-note"><Ring spin /><p>Reading {b.full} from GitHub…</p></div></Widget>;
+  if (!i?.loaded) return <Callout lead={<Ring spin sm />} title={`Reading ${b.full} from GitHub…`} />;
   const host_ = g.blocks.get(`h:${b.full}`);
   const wired = host_ && g.links.some((l) => l.to === host_.id && g.blocks.get(l.from)?.type === "supabase");
   return (
     <>
-      <div className="grid2">
-        <Stat label={i.version ? "Version" : "Last push"} figure={i.version || ago(i.pushedAt)} note={i.version ? `Pushed ${ago(i.pushedAt)}` : i.sha} icon={I.repo} />
-        <Stat label="Hosting" figure={i.host === "vercel" ? "Vercel" : i.host === "pages" ? "GitHub Pages" : "None"} note={i.liveUrl ? host(i.liveUrl) : "No production deploys found"} icon={I.globe} />
-      </div>
+      <Stats>
+        <Stat label={i.version ? "Version" : "Last push"} figure={i.version || ago(i.pushedAt)} note={i.version ? `Pushed ${ago(i.pushedAt)}` : i.sha} />
+        <Stat label="Hosting" figure={i.host === "vercel" ? "Vercel" : i.host === "pages" ? "GitHub Pages" : "None"} note={i.liveUrl ? host(i.liveUrl) : "No production deploys found"} />
+      </Stats>
       {i.message && <Note>Latest: {i.message}</Note>}
       {i.supabase && !wired && (
-        <Widget label="Uses Supabase" icon={I.data}>
-          <p style={{ marginTop: 8 }}>Add its Supabase project as a block to see what it's used for, and whether it's answering.</p>
-          <div style={{ marginTop: 14 }}><Btns><Btn onClick={() => (host_ ? nav.dataFor(host_) : nav.dataFor(b))}>Add its Supabase</Btn></Btns></div>
-        </Widget>
+        <>
+          <Callout lead={<span className="c-data"><Chip type="supabase" /></span>} title="Uses Supabase">Add its Supabase project as a block to see what it's used for, and whether it's answering.</Callout>
+          <Actions><Btn onClick={() => (host_ ? nav.dataFor(host_) : nav.dataFor(b))}>Add its Supabase</Btn></Actions>
+        </>
       )}
     </>
   );
@@ -154,16 +154,16 @@ export function PlainHost({ b, g, nav, Connected }) {
   const url = i?.liveUrl || i?.deploys?.find((d) => d.state === "success")?.url;
   return (
     <>
-      {b.dataDown && <Widget label={`Up, but ${b.dataDown} isn't answering`} className="alert"><p style={{ marginTop: 8 }}>The site loads; anything that needs its data doesn't work until it's back.</p></Widget>}
-      <Stat label="Serving at" figure={url ? host(url) : "–"} note={b.st === "ok" ? "Live" : b.st === "err" ? "Last deploy failed" : "Deploying"} icon={I.globe} />
-      {rows.length > 0 && <Widget label="Deploys"><div style={{ marginTop: 10 }}><Rows items={rows} /></div></Widget>}
+      {b.dataDown && <Callout tone="err" st="err" title={`Up, but ${b.dataDown} isn't answering`}>The site loads; anything that needs its data doesn't work until it's back.</Callout>}
+      <Stats><Stat label="Serving at" figure={url ? host(url) : "–"} note={b.st === "ok" ? "Live" : b.st === "err" ? "Last deploy failed" : "Deploying"} /></Stats>
+      {rows.length > 0 && <Section label="Deploys"><Rows items={rows} /></Section>}
       {Connected}
-      <Btns>
-        {url && <Link href={url} quiet={false}>View site</Link>}
-        <Link href={`https://github.com/${b.full}/deployments`}>All deploys</Link>
+      <Actions>
+        {url && <Link href={url} primary>View site</Link>}
+        <Link href={`https://github.com/${b.full}/deployments`} primary={!url}>All deploys</Link>
         {!wired && <Btn quiet onClick={() => nav.dataFor(b)}>Connect Supabase</Btn>}
         <Btn quiet onClick={() => loadRepo(b.full)}>Check now</Btn>
-      </Btns>
+      </Actions>
     </>
   );
 }
@@ -172,9 +172,9 @@ export function PlainHost({ b, g, nav, Connected }) {
 export function PlainDomain({ b, Connected }) {
   return (
     <>
-      <Stat label="Address" figure={b.dataDown ? "Partly up" : b.st === "ok" ? "Answering" : "Not answering"} note={b.dataDown ? `${b.dataDown} isn't answering, so parts that need data are down` : "Set on the repository's homepage"} icon={I.domain} />
+      <Stats><Stat label="Address" figure={b.dataDown ? "Partly up" : b.st === "ok" ? "Answering" : "Not answering"} note={b.dataDown ? `${b.dataDown} isn't answering, so parts that need data are down` : "Set on the repository's homepage"} /></Stats>
       {Connected}
-      <Btns><Link href={`https://${b.domain}`} quiet={false}>View site</Link></Btns>
+      <Actions><Link href={`https://${b.domain}`} primary>View site</Link></Actions>
     </>
   );
 }

@@ -15,6 +15,9 @@ import { Pill, Strip, Palette } from "./ui/bar.jsx";
 
 applyTheme();
 
+/** The bar's width when it opens (every view), and for the sign-in in the middle. */
+const OPEN_W = 460, SIGNIN_W = 400;
+
 function useMedia(q) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
   useEffect(() => { const m = matchMedia(q); const f = () => setOn(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, [q]);
@@ -95,18 +98,18 @@ export function App() {
     return () => removeEventListener("keydown", key);
   }, [nav, ui.view]);
 
-  let view = ui.view, content, width = 540;
+  let view = ui.view, content, width = OPEN_W;
   if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="lead"><Ring spin sm /></span><span className="say"><span>Opening Bridge</span></span></div>; width = "fit"; }
-  else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = 400; }
+  else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = SIGNIN_W; }
   else {
     const props = { g, ui, nav, phone };
     const views = { pill: Pill, welcome: Welcome, palette: Palette, block: Strip, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
     const V = views[view] || Pill;
     content = <V {...props} />;
-    // Small by default: the pill fits its words, the strip and palette are narrow, and
-    // only details and forms get the full width.
+    // At rest the pill fits its words. Opened, every view has the same width, so the
+    // bar only ever grows down as you go deeper.
     const waiting = view === "choose" && !phone && !ui.pending?.kind;
-    width = view === "pill" || waiting ? "fit" : view === "welcome" ? 400 : (view === "block" && !ui.more) || view === "palette" || view === "choose" ? 452 : 540;
+    width = view === "pill" || waiting ? "fit" : view === "welcome" ? SIGNIN_W : OPEN_W;
   }
   const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}:${ui.more ? "more" : ""}`;
   useEffect(() => { document.body.dataset.view = view; }, [view]);

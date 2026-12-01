@@ -10,7 +10,7 @@ import { KINDS, projectsOf } from "../lib/graph.js";
 import { loadSupabase } from "../lib/systems.js";
 import { ago, clock, nextCheck, secs } from "../lib/format.js";
 import { store } from "../lib/store.js";
-import { Dot, Ring, Btn, Round, Close } from "./masters.jsx";
+import { Dot, Ring, Btn, Link, Round, View, Head, Status, Toggle, Icon, Field, Actions, Item, ListLabel, Note } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
 import { Chip } from "./Widgets.jsx";
 import { BlockDetails, applyTheme } from "./views.jsx";
@@ -107,7 +107,7 @@ export function Pill({ g, ui, nav, phone }) {
     end = (
       <>
         <Btn onClick={stop(p.fix[1])}>{p.fix[0]}</Btn>
-        {pr.length > 1 && <span className="step"><span className="t-note">{(step % pr.length) + 1} of {pr.length}</span><Round label="Next problem" onClick={stop(() => setStep((s) => s + 1))}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" /></svg></Round></span>}
+        {pr.length > 1 && <span className="step"><span className="t-note">{(step % pr.length) + 1} of {pr.length}</span><Round label="Next problem" onClick={stop(() => setStep((s) => s + 1))}>{I.next}</Round></span>}
         {search}
       </>
     );
@@ -146,8 +146,6 @@ export function Pill({ g, ui, nav, phone }) {
 }
 
 // ------------------------------------------------------------------ one block: the strip
-
-const A = ({ href, children, primary }) => <a className={`m-btn${primary ? "" : " quiet"}`} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
 
 /** The few things you'd do with a block, the first one filled. */
 function actions(b, g, nav) {
@@ -194,25 +192,17 @@ function words(b) {
 
 export function Strip({ g, ui, nav }) {
   const b = g.blocks.get(ui.sel);
-  if (!b) return <div className="strip"><div className="r1"><span className="t-note">This block is gone.</span><Close onClick={nav.close} /></div></div>;
+  if (!b) return <View head={<Head lead={<Icon>{I.x}</Icon>} title="This block is gone" onClose={nav.close} />} />;
   const acts = actions(b, g, nav);
   const more = !!ui.more;
   return (
-    <div className={`strip c-${KINDS[b.type].cat}${more ? " wide" : ""}`}>
-      <div className="r1">
-        <Chip type={b.type} />
-        <span className="t-text clip">{b.name}</span>
-        <span className="t-note kind">{KINDS[b.type].name}</span>
-        <span className="st t-note"><Dot st={b.st} />{words(b)}</span>
-        <Close onClick={nav.close} />
-      </div>
-      <div className="r2">
-        {/* With More open, the details carry their own buttons; the quick ones step aside. */}
-        {!more && acts.map((a, i) => (a.href ? <A key={a.label} href={a.href} primary={i === 0}>{a.label}</A> : <Btn key={a.label} quiet={i !== 0} onClick={a.fn}>{a.label}</Btn>))}
-        <Btn quiet onClick={() => nav.to("block", { more: !more })}>{more ? "Less" : "More"}</Btn>
-      </div>
-      {more && <div className="strip-more"><BlockDetails b={b} g={g} nav={nav} ui={ui} /><SizePicker b={b} /></div>}
-    </div>
+    <View className={`strip c-${KINDS[b.type].cat}`}
+      head={<Head lead={<Chip type={b.type} />} title={b.name} note={KINDS[b.type].name} status={<Status st={b.st}>{words(b)}</Status>}
+        extra={<Toggle open={more} onClick={() => nav.to("block", { more: !more })} />} onClose={nav.close} />}>
+      {/* With More open, the details carry their own buttons; the quick ones step aside. */}
+      {more ? <><BlockDetails b={b} g={g} nav={nav} ui={ui} /><SizePicker b={b} /></>
+        : <Actions row>{acts.map((a, i) => (a.href ? <Link key={a.label} href={a.href} primary={i === 0}>{a.label}</Link> : <Btn key={a.label} primary={i === 0} onClick={a.fn}>{a.label}</Btn>))}</Actions>}
+    </View>
   );
 }
 
@@ -261,26 +251,24 @@ export function Palette({ g, nav, phone }) {
   };
   let last = "";
   return (
-    <div className="pal">
-      <label className="search">{I.search}<input value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} onKeyDown={key} placeholder="Jump to a project, a block or an action" autoFocus={!phone} aria-label="Search" autoComplete="off" /><kbd>esc</kbd></label>
-      <div className="pal-list" role="listbox" ref={list}>
+    <View className="pal" bodyRef={list}
+      head={<Head onClose={nav.close}><Field icon={I.search} value={q} onChange={(v) => { setQ(v); setHi(0); }} onKeyDown={key} placeholder="Search blocks and actions" autoFocus={!phone} label="Search" /></Head>}>
+      <div className="m-list" role="listbox">
         {items.map((x, i) => {
-          const head = x.sec !== last ? <p className="t-note pal-sec">{x.sec}</p> : null;
+          const head = x.sec !== last ? <ListLabel>{x.sec}</ListLabel> : null;
           last = x.sec;
           return (
             <div key={`${x.sec}:${x.t}:${i}`} style={{ display: "contents" }}>
               {head}
-              <button type="button" role="option" aria-selected={i === hi} className={`pal-item${i === hi ? " on" : ""}`} onMouseEnter={() => setHi(i)} onClick={() => pick(x)}>
-                {x.type ? <span className={`c-${KINDS[x.type].cat}`}><Chip type={x.type} /></span> : <span className="w-chip plain">{x.icon}</span>}
-                <span className="t-text clip">{x.t}</span>
-                <span className="t-note">{x.st && x.st !== "ok" && <Dot st={x.st} />}{x.n}</span>
-              </button>
+              <Item className="pal-item" role="option" aria-selected={i === hi} on={i === hi} onMouseEnter={() => setHi(i)} onClick={() => pick(x)}
+                lead={x.type ? <span className={`c-${KINDS[x.type].cat}`}><Chip type={x.type} /></span> : <Icon>{x.icon}</Icon>}
+                title={x.t} note={(x.n || (x.st && x.st !== "ok")) && <>{x.st && x.st !== "ok" && <Dot st={x.st} />}{x.n}</>} />
             </div>
           );
         })}
-        {!items.length && <p className="t-note pal-sec">Nothing matches “{q}”.</p>}
+        {!items.length && <Note>Nothing matches “{q}”.</Note>}
       </div>
-    </div>
+    </View>
   );
 }
 

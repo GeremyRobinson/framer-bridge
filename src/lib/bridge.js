@@ -3,7 +3,7 @@
 // change bumps a version so they render again.
 
 import * as account from "./account.js";
-import { gh, setToken, readConfig, readLinks, friendly, sleep } from "./github.js";
+import { gh, setToken, readConfig, readLinks, topLevel, friendly, sleep } from "./github.js";
 import { loadStatus, loadLinkStatus, model } from "./status.js";
 import { dispatch, dispatchPull, updateTools } from "./actions.js";
 import { normalizeFramerUrl } from "./format.js";
@@ -241,7 +241,9 @@ export async function scan() {
     while (i < repos.length) {
       const r = repos[i++];
       if (!r.permissions?.push) continue;
-      const [config, links] = await Promise.all([readConfig(r.full_name).catch(() => null), readLinks(r.full_name).catch(() => null)]);
+      const names = await topLevel(r.full_name).catch(() => null);
+      if (!names) continue;
+      const [config, links] = await Promise.all([readConfig(r.full_name, names).catch(() => null), readLinks(r.full_name, undefined, names).catch(() => null)]);
       if (links && (links.pull.length || links.push.length)) { foundLinks.add(r.full_name); setLinks(r.full_name, links); }
       if (!config?.framerUrl) continue;
       found.add(r.full_name);
