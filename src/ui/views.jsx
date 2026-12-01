@@ -18,6 +18,7 @@ import {
 } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
 import { SizePicker, SupabaseConnect, SupabasePick, SupabaseBlock, RepoFacts, PlainHost, PlainDomain } from "./systemViews.jsx";
+import { AddPill } from "./bar.jsx";
 
 const countdown = () => clock((nextCheck() - Date.now()) / 1000);
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
@@ -30,62 +31,6 @@ function Head({ label, onBack, nav }) {
       <button type="button" className="back" onClick={onBack || nav.home}><i className="chev" /><span className="clip">{label}</span></button>
       <span style={{ flex: 1 }} />
       <Close onClick={nav.close} />
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ the resting bar
-
-export function Pill({ g, ui, nav, phone }) {
-  const loaded = [...S.projects.values()].filter((p) => p.loaded);
-  const busy = loaded.find((p) => model(p).running);
-  const err = loaded.find((p) => model(p).state[0] === "err");
-  const sel = ui.sel && g.blocks.get(ui.sel);
-  const n = S.projects.size;
-  const dataDown = [...g.blocks.values()].find((b) => b.type === "supabase" && b.st === "err");
-  let lead = I.mark, say_, chip = null, track = false;
-  if (S.note) {
-    const st = S.note.state;
-    if (st === "busy") lead = <Ring spin sm c="busy" />;
-    if (st === "err") lead = <Ring sm c="err" />;
-    say_ = <>{st === "ok" && <Dot st="ok" ping />}<span>{S.note.text}</span></>;
-  } else if (dataDown) {
-    lead = <Ring sm c="err" />;
-    const fed = g.links.filter((l) => l.from === dataDown.id).map((l) => g.blocks.get(l.to)?.name).filter(Boolean);
-    say_ = <><span>{fed[0] || dataDown.name}: Supabase {dataDown.words === "Paused" ? "is paused" : "isn't answering"}</span></>;
-    chip = <Btn onClick={(e) => { e.stopPropagation(); nav.block(dataDown.id); }}>Look</Btn>;
-  } else if (busy) {
-    const m = model(busy);
-    lead = <Ring spin sm c="busy" />;
-    say_ = <><span>Syncing {busy.full.split("/")[1]}</span>{!phone && <span className="muted">{m.step}</span>}</>;
-    if (m.since) chip = <span className="chip">{since(m.since)}</span>;
-    track = true;
-  } else if (err) {
-    lead = <Ring sm c="err" />;
-    say_ = <><span>{err.full.split("/")[1]}</span><span className="muted">{model(err).why}</span></>;
-    chip = <Btn onClick={(e) => { e.stopPropagation(); sync([err.full]); }}>Try again</Btn>;
-  } else if (sel) {
-    say_ = <><Dot st={sel.st} /><span>{sel.name}</span>{!phone && <span className="muted">{KINDS[sel.type]?.name}</span>}</>;
-  } else if (S.scanning && !n) {
-    lead = <Ring spin sm />;
-    say_ = <span>Looking through your repositories</span>;
-  } else if (!n) {
-    say_ = <span>Nothing connected yet</span>;
-  } else {
-    const ok = loaded.filter((p) => model(p).state[0] === "ok").length;
-    say_ = <><Dot st={ok === n ? "ok" : ""} /><span>{n} site{n > 1 ? "s" : ""}{ok === n ? " in sync" : ""}</span></>;
-    chip = <span className="chip" title="Next check">{countdown()}</span>;
-  }
-  return (
-    <div className="pill" onClick={nav.open} role="button" tabIndex={0} aria-label="Open the bar" onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && nav.open()}>
-      <span className="lead">{lead}</span>
-      <span className="say">{say_}</span>
-      {chip}
-      <Round label="Add a block" onClick={(e) => { e.stopPropagation(); nav.add(); }} style={{ marginLeft: 4 }}>{I.plus}</Round>
-      <Round label="Account" onClick={(e) => { e.stopPropagation(); nav.to("account"); }}>
-        {S.me?.avatar_url ? <img src={S.me.avatar_url} alt="" style={{ width: 40, height: 40, borderRadius: "50%", filter: "grayscale(1)" }} /> : <span className="t-note">{S.me?.login?.[0]?.toUpperCase()}</span>}
-      </Round>
-      {track && <i className="track"><i /></i>}
     </div>
   );
 }
@@ -158,104 +103,16 @@ function VercelConnect() {
   );
 }
 
-// ------------------------------------------------------------------ home
-
-export function Home({ g, nav, phone }) {
-  const [q, setQ] = useState("");
-  const projects = [...S.projects.values()];
-  const loaded = projects.filter((p) => p.loaded);
-  const n = projects.length;
-  const busy = loaded.find((p) => model(p).running), err = loaded.find((p) => model(p).state[0] === "err");
-  // The last 47 runs across every site: shipped, failed or quiet. A ring marks the next one.
-  const dots = loaded.flatMap((p) => model(p).infos.map((i) => ({ when: i.run.run_started_at || i.run.created_at, c: i.running ? "now" : i.s.deploy === "ok" ? "ok" : [i.s.check, i.s.build, i.s.deploy].includes("err") ? "err" : i.changed === false ? "" : "soft" })))
-    .sort((a, b) => new Date(b.when) - new Date(a.when)).slice(0, 47).reverse();
-  const query = q.trim().toLowerCase();
-  const hits = query ? [...g.blocks.values()].filter((b) => `${b.name} ${b.sub} ${KINDS[b.type]?.name}`.toLowerCase().includes(query)) : [];
-  const actions = [["Add a block", nav.add], ["Check every site now", checkAll], ["Activity", () => nav.to("activity")], ["Account", () => nav.to("account")], ["Sign out", signOut]]
-    .filter(([t]) => query && t.toLowerCase().includes(query));
-  const chain = (p) => {
-    const bs = [g.blocks.get(`f:${p.config.framerUrl}`), g.blocks.get(`r:${p.full}`), g.blocks.get(`h:${p.full}`), ...[...g.blocks.values()].filter((b) => b.type === "domain" && b.project === p.full)].filter(Boolean);
-    return bs;
-  };
-  const siteWidget = (p) => {
-    const r = g.blocks.get(`r:${p.full}`), bs = chain(p);
-    const m = p.loaded ? model(p) : null;
-    const domain = bs.find((b) => b.type === "domain")?.name;
-    return (
-      <div key={p.full} className="m-widget click m-site" role="button" tabIndex={0} onClick={() => nav.block(r.id)} onKeyDown={(e) => e.key === "Enter" && nav.block(r.id)}>
-        <div className="meta">
-          <p className="t-note path">{bs.map((b, i) => <span key={b.id} style={{ display: "contents" }}>{i > 0 && <i style={{ background: `var(--k-${cableKind(bs[i - 1], b)})` }} />}<span>{b.type === "repo" ? "GitHub" : KINDS[b.type].name}</span></span>)}</p>
-          <p className="t-text clip">{domain || host(p.config.framerUrl)}</p>
-          <p className="foot t-note"><Dot st={r?.st} />{m ? m.state[1] : "Loading"}{pub(p.report)?.publishedAt ? ` · published ${ago(pub(p.report).publishedAt)}` : ""}</p>
-        </div>
-        <Thumb st={r?.st || ""} />
-      </div>
-    );
-  };
-  const dests = [...S.linkRepos.values()].filter((d) => d.links.pull.length);
-  return (
-    <div className="v">
-      <div className="vhead">
-        <label className="search">{I.search}<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search blocks and actions" autoFocus={!phone} aria-label="Search" /></label>
-        <Close onClick={nav.close} />
-      </div>
-      {query ? (
-        <div className="stack">
-          {hits.map((b) => <Pick key={b.id} icon={kindIcon(b.type)} note={KINDS[b.type].name} onClick={() => nav.block(b.id)}>{b.name}</Pick>)}
-          {actions.map(([t, f]) => <Pick key={t} note="Action" onClick={f}>{t}</Pick>)}
-          {!hits.length && !actions.length && <Note style={{ padding: "14px 18px" }}>Nothing matches “{q}”.</Note>}
-        </div>
-      ) : (
-        <div className="stack">
-          <Widget label="Status" icon={I.clock}>
-            <p className="t-figure" style={{ marginTop: 22 }}>{n} site{n === 1 ? "" : "s"}</p>
-            <p className="t-note" style={{ marginTop: 4 }}>
-              {S.scanning ? "Looking through your repositories" : busy ? `${busy.full.split("/")[1]} is syncing` : err ? `${err.full.split("/")[1]} needs a look` : n ? "All in sync" : "Nothing connected yet"}
-              {n > 0 && <> · next check in {countdown()}</>}
-            </p>
-            {dots.length > 0 && <div className="matrix" aria-hidden="true">{dots.map((d, i) => <i key={i} className={d.c} />)}</div>}
-          </Widget>
-          {S.scanError && <Err>Couldn't look through your repositories: {S.scanError}</Err>}
-          {projects.map(siteWidget)}
-          {dests.map((d) => {
-            const [st, words] = linkState(d);
-            return (
-              <Widget key={d.full} onClick={() => nav.block(`r:${d.full}`)}>
-                <p className="t-note path"><span>GitHub</span><i style={{ background: "var(--k-content)" }} /><span>GitHub</span></p>
-                <p className="t-text clip" style={{ marginTop: 4 }}>{[...new Set(d.links.pull.map((l) => l.repo.split("/")[1]))].join(", ")} → {d.full.split("/")[1]}</p>
-                <p className="t-note" style={{ marginTop: 14, display: "flex", gap: 8, alignItems: "center" }}><Dot st={st} />{words}</p>
-              </Widget>
-            );
-          })}
-        </div>
-      )}
-      <Btns>
-        <Btn onClick={nav.add}>Add a block</Btn>
-        {n > 0 && <Btn onClick={checkAll}>Check all now</Btn>}
-        <Btn quiet onClick={() => nav.to("activity")}>Activity</Btn>
-      </Btns>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ one block
 
-export function BlockView({ g, ui, nav }) {
-  const b = g.blocks.get(ui.sel);
-  if (!b) return <div className="v"><Head label="All blocks" nav={nav} /><Note>This block is gone.</Note></div>;
+/** Everything about a block, for More in the bar's strip. */
+export function BlockDetails({ b, g, ui, nav }) {
   const plain = b.plain;
   const body = {
     framer: FramerBlock, repo: b.project ? SiteRepo : RepoBlock, pages: plain ? PlainHost : HostBlock, vercel: plain ? PlainHost : HostBlock,
     domain: plain ? PlainDomain : DomainBlock, supabase: SupabaseBlock,
   }[b.type];
-  return (
-    <div className="v">
-      <Head label="All blocks" nav={nav} />
-      <div className="title"><Dot st={b.st} /><h2 className="t-figure clip" style={{ flex: 1 }}>{b.name}</h2><span className="t-note">{KINDS[b.type].name}</span></div>
-      {body && <BlockBody key={b.id} Body={body} b={b} g={g} nav={nav} ui={ui} Connected={<Connected b={b} g={g} nav={nav} />} />}
-      <SizePicker b={b} />
-    </div>
-  );
+  return body ? <BlockBody key={b.id} Body={body} b={b} g={g} nav={nav} ui={ui} Connected={<Connected b={b} g={g} nav={nav} />} /> : null;
 }
 const BlockBody = ({ Body, ...rest }) => <Body {...rest} />;
 
@@ -290,7 +147,7 @@ function FramerBlock({ b, g, nav }) {
       <Btns>
         <Btn onClick={() => nav.newFrom(b, "repo")}>Connect to a repository</Btn>
         <Link href={b.url}>View site</Link>
-        {b.loose && <Btn quiet onClick={() => { removeSite(b.url); nav.home(); }}>Remove block</Btn>}
+        {b.loose && <Btn quiet onClick={() => { removeSite(b.url); nav.close(); }}>Remove block</Btn>}
       </Btns>
     </>
   );
@@ -489,7 +346,7 @@ function RepoBlock({ b, g, nav }) {
         {d?.links.pull.length > 0 && <Btn onClick={() => pull(b.full)}>Copy now</Btn>}
         <Btn onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
         <Link href={`https://github.com/${b.full}`}>Open on GitHub</Link>
-        {b.loose && <Btn quiet onClick={() => { removeRepoSource(b.full); nav.home(); }}>Remove block</Btn>}
+        {b.loose && <Btn quiet onClick={() => { removeRepoSource(b.full); nav.close(); }}>Remove block</Btn>}
       </Btns>
     </>
   );
@@ -544,7 +401,7 @@ function DomainBlock({ b, g, nav }) {
   useEffect(check, [key]);
   const remove = async () => {
     if (!armed) return setArmed(true);
-    try { const config = await removeDomain(p, b.domain); setProject(p.full, config); say(`Removed ${b.domain}`); nav.home(); } catch (e) { setErr(domainError(e)); }
+    try { const config = await removeDomain(p, b.domain); setProject(p.full, config); say(`Removed ${b.domain}`); nav.close(); } catch (e) { setErr(domainError(e)); }
   };
   const copy = (v) => navigator.clipboard?.writeText(v).then(() => say("Copied"), () => {});
   return (
@@ -582,7 +439,7 @@ export function allowedFor(from) {
   return any;
 }
 
-export function Choose({ ui, nav, g }) {
+export function Choose({ ui, nav, g, phone }) {
   const pend = ui.pending;
   const from = pend?.from ? g.blocks.get(pend.from) : null;
   const allowed = pend?.allowed || allowedFor(from);
@@ -592,6 +449,8 @@ export function Choose({ ui, nav, g }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const back = kind && allowed.length > 1 ? () => setKind(null) : nav.cancelNew;
+  // On the canvas the new block itself offers its kinds; the bar only waits.
+  if (!kind && !phone) return <AddPill nav={nav} />;
   if (!kind) {
     return (
       <div className="v">

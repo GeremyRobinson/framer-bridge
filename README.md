@@ -153,11 +153,27 @@ fling keeps gliding), pinch to zoom, and hold a finger still to start tying cabl
 Tablets get the same canvas; only phones (600px wide or less) stack each project's
 blocks, one under another.
 
-Everything else lives in the bar at the top. At rest it says what's happening (how
-many sites, a countdown to the next check, a site syncing or failing). Click it, or
-press ⌘K, and it opens: search, every site, Add a block, Check all now, Activity
-and Account. Click a block and the bar shows that block: a repository has Overview,
-Pipeline, Activity and Settings; its card on the canvas shows four lights:
+Everything else lives in the bar at the top, which stays small and grows only as
+much as the moment needs:
+
+- **The pill** (52px) sums up every project: how many, "all up", and a dot per
+  project in its health colour. Tap a dot and the canvas flies to that project. Now
+  and then recent news passes through ("othello deployed 2 min ago") and leaves.
+- **Problems come first.** A failed export, a failed deploy or a Supabase project
+  that stopped answering takes the pill with its fix (Try again, Look), ahead of any
+  routine sync. Two or more step through with "1 of 2".
+- **The strip** (about 100px): select a block and the bar shows its name, its state
+  and the three things you'd most likely do, the first one filled (Sync now, View
+  site, GitHub). The canvas brings the block into view just under the bar. **More**
+  opens everything else about it: a repository's Overview, Pipeline, Activity and
+  Settings, a domain's records, a Supabase project's uses, the widget size.
+- **⌘K** (or the search button) opens a palette: what needs a look, your projects,
+  then actions. Type to find any block or action, arrow keys to move, Enter to go.
+- **A new block starts on the canvas**: + puts a dashed block with a plus in the
+  nearest clear spot to the middle of the screen. Pick its kind on the block; the
+  bar only asks what it must (which repository, which Supabase project, which address).
+
+A site's repository on the canvas shows four lights:
 
 | Light | Meaning |
 | --- | --- |

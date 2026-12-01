@@ -10,7 +10,8 @@ const checking = new Set();
 import { Island } from "./ui/Island.jsx";
 import { Canvas, Stack } from "./ui/Canvas.jsx";
 import { Ring } from "./ui/masters.jsx";
-import { Pill, SignIn, Welcome, Home, BlockView, Choose, Setup, LinkSetup, Activity, Account, allowedFor, applyTheme } from "./ui/views.jsx";
+import { SignIn, Welcome, Choose, Setup, LinkSetup, Activity, Account, allowedFor, applyTheme } from "./ui/views.jsx";
+import { Pill, Strip, Palette } from "./ui/bar.jsx";
 
 applyTheme();
 
@@ -56,11 +57,13 @@ export function App() {
       set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
     };
     return {
-      open: () => setUi((u) => ({ ...u, view: u.sel && g.blocks.has(u.sel) ? "block" : "home" })),
-      close: () => set({ view: "pill", sel: null, pending: null }),
-      home: () => set({ view: "home", sel: null, pending: null }),
+      open: () => setUi((u) => ({ ...u, view: u.sel && g.blocks.has(u.sel) ? "block" : "palette", more: false })),
+      close: () => set({ view: "pill", sel: null, pending: null, more: false }),
+      /** ⌘K: the palette, to jump to anything or do anything. */
+      home: () => set({ view: "palette", sel: null, pending: null, more: false }),
       to: (view, extra = {}) => set({ view, ...extra }),
-      block: (id) => set({ view: "block", sel: id, pending: null }),
+      /** Select a block: its strip in the bar. fly: bring it into view just under the bar. */
+      block: (id, fly = false) => set({ view: "block", sel: id, pending: null, more: false, ...(fly ? { fly: Math.random() } : {}) }),
       add: () => newAt(null, null, null),
       newAt,
       /** A new block joined to b; kind skips the choice when the button already said it. */
@@ -68,8 +71,8 @@ export function App() {
       /** A Supabase block for the app b, wired to it. */
       dataFor: (b) => newAt(null, null, null, { allowed: ["supabase"], kind: "supabase", to: b.id }),
       pickKind: (kind) => setUi((u) => ({ ...u, view: "choose", pending: u.pending && { ...u.pending, kind, n: Math.random() } })),
-      cancelNew: () => set({ view: "home", pending: null }),
-      back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "home" })),
+      cancelNew: () => set({ view: "pill", pending: null }),
+      back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "pill" })),
       // A cable dropped on a block: Bridge acts on the connections it understands, and
       // keeps every other one as drawn.
       connect: (a, b) => {
@@ -97,12 +100,15 @@ export function App() {
   else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = 400; }
   else {
     const props = { g, ui, nav, phone };
-    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
+    const views = { pill: Pill, welcome: Welcome, palette: Palette, block: Strip, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
     const V = views[view] || Pill;
     content = <V {...props} />;
-    width = view === "pill" ? "fit" : view === "welcome" ? 400 : 540;
+    // Small by default: the pill fits its words, the strip and palette are narrow, and
+    // only details and forms get the full width.
+    const waiting = view === "choose" && !phone && !ui.pending?.kind;
+    width = view === "pill" || waiting ? "fit" : view === "welcome" ? 400 : (view === "block" && !ui.more) || view === "palette" || view === "choose" ? 452 : 540;
   }
-  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}`;
+  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}:${ui.more ? "more" : ""}`;
   useEffect(() => { document.body.dataset.view = view; }, [view]);
   const out = view === "signin" || view === "welcome" || view === "starting";
   return (

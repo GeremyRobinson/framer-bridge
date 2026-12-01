@@ -67,6 +67,20 @@ const clickBlock = async (id) => {
   await page.mouse.click(b.x + b.width / 2, b.y + 22);
 };
 const button = (name) => bar().getByRole("button", { name, exact: true });
+// A block's details: select it (its strip in the bar), then More.
+const openBlock = async (id) => {
+  await clickBlock(id);
+  await until(async () => (await button("More").count()) === 1, `${id}'s strip`);
+  await button("More").click();
+  await until(async () => (await button("Less").count()) === 1, `${id}'s details under More`);
+};
+// A new block: + in the bar, then its kind on the block itself.
+const newBlock = async (kind) => {
+  if ((await page.evaluate(() => document.body.dataset.view)) !== "pill") { await page.keyboard.press("Escape"); await wait(300); }
+  await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
+  await until(async () => (await page.locator(".blk.empty").count()) === 1, "+ puts a new block on the canvas");
+  await page.locator(`.blk.empty .typebtn[aria-label="${kind}"]`).click();
+};
 
 console.log("Signing in");
 await page.goto(base);
@@ -94,15 +108,18 @@ const latestExporter = await (await fetch(base + "template/export.mjs")).text();
 ok(mock.repos.get("tester/sahko").files["tools/export.mjs"] === latestExporter, "the site's exporter is now Bridge's current one");
 ok(toolCommits().every((c) => c.files.length === 4 && c.files.includes(".github/workflows/sync.yml")), "the commit carries the workflow and the three tools");
 ok(!toolCommits().some((c) => c.repo === "tester/cms-content"), "a repository that isn't a site is left alone");
-await until(async () => (await barText()).includes("Syncing sahko"), "the bar says sahko is syncing");
+await until(async () => /studio.*Try again/s.test(await page.locator(".island .pill").innerText()), "the bar puts studio's failed export first, with its fix, ahead of sahko's sync");
 console.log("   view now:", await page.evaluate(() => document.body.dataset.view));
 await shot("03-canvas");
 
 console.log("A site's repository");
 await clickBlock("r:tester/issei-en");
-await until(async () => (await barText()).includes("Copies in"), "issei-en opens in the bar, with the folder it copies in");
+await until(async () => (await barText()).includes("View site") && (await barText()).includes("Sync now"), "issei-en opens as a strip: its state and what you'd do");
+ok((await page.locator(".island").boundingBox()).height < 130, "a small one");
 await button("Sync now").click();
 await until(() => mock.log.dispatches.some((d) => d.repo === "tester/issei-en" && !d.inputs), "Sync now starts the sync workflow");
+await button("More").click();
+await until(async () => (await barText()).includes("Copies in"), "More opens its details, with the folder it copies in");
 await button("Check now").click();
 await until(() => mock.log.dispatches.some((d) => d.repo === "tester/issei-en" && d.inputs?.force === "false"), "Check now starts a check");
 await button("Pause").click();
@@ -126,6 +143,7 @@ await until(() => mock.log.secrets.filter((s) => s.repo === "tester/issei-en").l
 await until(() => mock.log.commits.some((c) => c.repo === "tester/issei-en" && c.message === "Update site settings"), "and the settings are committed");
 
 console.log("A failing site");
+await page.keyboard.press("Escape");
 await clickBlock("r:tester/studio");
 await until(async () => (await barText()).includes("Export failed"), "studio says its export failed");
 await button("Try again").click();
@@ -133,10 +151,8 @@ await until(() => mock.log.dispatches.some((d) => d.repo === "tester/studio"), "
 await shot("05-failing");
 
 console.log("Connecting a new site");
-await page.keyboard.press("Escape");
-await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
-await until(async () => (await barText()).includes("Choose") || (await barText()).includes("Framer site"), "+ opens a new block");
-await bar().getByRole("button", { name: /Framer site/ }).click();
+await newBlock("Framer site");
+await until(async () => (await page.locator(".blk.empty").evaluate((el) => getComputedStyle(el).borderStyle)) === "dashed", "a new block is dashed, with a plus");
 await bar().locator('input[name="typed"]').fill("newsite.framer.website");
 await button("Add").click();
 await until(async () => (await block("f:https://newsite.framer.website").count()) === 1, "the site appears as a block");
@@ -155,16 +171,13 @@ await until(async () => (await block("h:tester/newsite").count()) === 1, "its ho
 await shot("06-connected");
 
 console.log("Dragging a cable to connect");
-await page.keyboard.press("Escape");
-await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
-await bar().getByRole("button", { name: /Framer site/ }).click();
+await newBlock("Framer site");
 await bar().locator('input[name="typed"]').fill("other.framer.website");
 await button("Add").click();
 await page.keyboard.press("Escape");
 await until(async () => (await block("f:https://other.framer.website").count()) === 1, "a second loose site");
 // The blog repository, added as a block, then the site's cable dragged onto it.
-await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
-await bar().getByRole("button", { name: /GitHub repository/ }).click();
+await newBlock("GitHub repository");
 await bar().getByRole("button", { name: /tester\/blog/ }).click();
 await page.keyboard.press("Escape");
 await until(async () => (await block("r:tester/blog").count()) === 1, "a repository added as a block");
@@ -200,7 +213,8 @@ await until(async () => (await page.locator("svg.cables .core.k-code").count()) 
 await shot("08-linked");
 
 console.log("Unlinking");
-await clickBlock("r:tester/issei-en");
+await page.keyboard.press("Escape");
+await openBlock("r:tester/issei-en");
 await until(async () => (await barText()).includes("Unlink"), "the link shows on issei-en");
 await bar().getByRole("button", { name: "Unlink" }).click();
 await bar().getByRole("button", { name: /Stop copying\?/ }).click();
@@ -209,7 +223,7 @@ await until(async () => (await block("r:tester/cms-content").count()) === 1, "an
 
 console.log("Domains");
 await page.keyboard.press("Escape");
-await clickBlock("h:tester/sahko");
+await openBlock("h:tester/sahko");
 await until(async () => (await barText()).includes("Serving at"), "the Vercel block");
 await bar().locator(".m-expand").click();
 await until(async () => (await barText()).includes("Deployment has completed"), "its deploys open in place");
@@ -217,18 +231,22 @@ await button("Add a domain").click();
 await bar().locator('input[name="typed"]').fill("www.sahko.fi");
 await button("Add").click();
 await until(() => JSON.parse(mock.repos.get("tester/sahko").files[".site.json"]).domains?.includes("www.sahko.fi"), "the domain is saved to the site");
+await button("More").click();
 await until(async () => (await barText()).includes("cname.vercel-dns.com"), "its block shows the record to add");
 await shot("09-domain");
 await page.keyboard.press("Escape");
-await clickBlock("d:tester/issei-en:issei-en.com");
+await openBlock("d:tester/issei-en:issei-en.com");
 await until(async () => (await barText()).includes("Points here"), "a domain that's set up says so");
 
 console.log("Activity, account, search");
 await page.keyboard.press("Escape");
 await page.keyboard.press("Control+k");
-await until(async () => (await barText()).includes("Status"), "⌘K opens the bar");
+await until(async () => (await barText()).includes("Projects") && (await barText()).includes("Add a block"), "⌘K opens the palette: projects, then actions");
 await bar().locator('input[aria-label="Search"]').fill("blog");
 await until(async () => (await barText()).includes("blog"), "search finds blocks");
+await bar().locator('input[aria-label="Search"]').fill("sahko.fi");
+await page.keyboard.press("Enter");
+await until(async () => (await barText()).includes("sahko.fi") && (await page.evaluate(() => document.body.dataset.view)) === "block", "Enter jumps to the block");
 await page.keyboard.press("Escape");
 await page.locator(".island .pill").getByRole("button", { name: "Account" }).click();
 await until(async () => (await barText()).includes("Signed in with GitHub"), "Account");
@@ -243,8 +261,7 @@ await bar().getByRole("button", { name: "Auto" }).click();
 console.log("Projects beyond the pipeline");
 await page.keyboard.press("Escape");
 // Othello: not a Bridge site. Added as a repository, Bridge finds its Vercel deploys and address.
-await page.locator(".island .pill").getByRole("button", { name: "Add a block" }).click();
-await bar().getByRole("button", { name: /GitHub repository/ }).click();
+await newBlock("GitHub repository");
 await bar().getByRole("button", { name: /tester\/othello/ }).click();
 await until(async () => (await block("h:tester/othello").count()) === 1, "a repository on Vercel brings its Vercel block");
 await until(async () => (await block("a:tester/othello").innerText()).includes("othello.vercel.app"), "and its address");
@@ -253,7 +270,7 @@ await until(async () => /3\s*deploys in 14 days, 1 failed/.test(await block("h:t
 await until(async () => (await block("r:tester/othello").innerText()).includes("0.26.1"), "the repository shows its version");
 await until(async () => (await page.locator(".frame").allInnerTexts()).some((t) => t.includes("othello") && t.includes("3 systems")), "the project is named above its blocks");
 ok((await page.locator(".frame").first().evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgba(0, 0, 0, 0)", "with no box around them");
-await until(async () => (await barText()).includes("Uses Supabase"), "it noticed the repository uses Supabase");
+await until(async () => (await barText()).includes("Add its Supabase"), "it noticed the repository uses Supabase, and offers to add it");
 await button("Add its Supabase").click();
 await until(async () => (await barText()).includes("access token"), "Supabase asks for a token first");
 await bar().locator('input[name="supabase-token"]').fill("sbp_test_token");
@@ -266,7 +283,8 @@ const S_ID = "s:pjfutoiztuslvqartxnb";
 await until(async () => (await block(S_ID).innerText()).includes("456"), "the Supabase block shows how many people use it");
 await until(async () => (await block(S_ID).innerText()).includes("312 of 312 ran today"), "and what it's used for, scheduled jobs included");
 await until(async () => (await page.locator("svg.cables .core.k-data").count()) === 1, "a pink cable carries its data to the Vercel block");
-await until(async () => (await barText()).includes("What it's used for"), "its view lists what it's used for");
+await button("More").click();
+await until(async () => (await barText()).includes("What it's used for"), "its details list what it's used for");
 await bar().locator('input[name="impact"]').fill("Online play and This week stop; Solo still works.");
 await bar().locator('input[name="impact"]').press("Enter");
 await bar().getByRole("button", { name: "Medium", exact: true }).click();
@@ -276,7 +294,7 @@ await until(async () => (await block(S_ID).getAttribute("class")).includes("size
 await shot("12-othello");
 // Supabase stops answering: the block, its cable and everything it feeds say so.
 mock.supa.down = true;
-await button("Check now").click();
+await bar().getByRole("button", { name: "Check now", exact: true }).first().click();
 await until(async () => (await block(S_ID).getAttribute("class")).includes("err-c"), "when Supabase stops answering, its block turns red");
 await until(async () => (await block(S_ID).innerText()).includes("Online play and This week stop"), "and says what stops, in your words");
 await until(async () => (await page.locator("svg.cables .core.k-data.err").count()) === 1, "its cable turns red");
@@ -284,20 +302,26 @@ await until(async () => (await block("h:tester/othello").getAttribute("class")).
 await until(async () => (await block("a:tester/othello").innerText()).includes("Partly"), "and so is its address");
 await page.keyboard.press("Escape");
 await until(async () => (await page.locator(".island .pill").innerText()).includes("Supabase isn't answering"), "the bar names the problem");
+await wait(900);
 await shot("13-supabase-down");
+const pillBox = await page.locator(".island").boundingBox(), pillInner = await page.locator(".island .pill").boundingBox();
+ok(pillInner.width <= pillBox.width + 1, "the problem fits in the pill");
 mock.supa.down = false;
-await clickBlock(S_ID);
+await page.locator(".island .pill").getByRole("button", { name: "Look", exact: true }).click();
+await until(async () => (await barText()).includes("Not answering"), "Look opens the Supabase block");
 await button("Check now").click();
 await until(async () => !(await block(S_ID).getAttribute("class")).includes("err-c") && !(await block("h:tester/othello").getAttribute("class")).includes("warn-c"), "and it all clears when it's back");
 // Anything connects to anything: a cable Bridge doesn't act on is kept as drawn.
 await page.keyboard.press("Escape");
-await settled();
+await page.keyboard.press("f");
+await wait(1500); await settled();
 const ap = await block("a:tester/othello").locator(".m-port.out").boundingBox();
 const bb = await block("r:tester/blog").boundingBox();
 await page.mouse.move(ap.x + ap.width / 2, ap.y + ap.height / 2);
 await page.mouse.down();
 await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2, { steps: 10 });
 await page.mouse.up();
+await button("More").click();
 await until(async () => (await barText()).includes("Drawn by you"), "an address can connect to a repository, kept as drawn");
 await button("Disconnect").click();
 await until(async () => !(await barText()).includes("Drawn by you"), "and disconnected again");

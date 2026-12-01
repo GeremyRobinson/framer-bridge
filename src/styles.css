@@ -272,7 +272,7 @@ svg.dragline circle { fill: var(--ink); }
 html, body, #root { height: 100%; }
 body { overflow: hidden; }
 .island { position: fixed; }
-.screen { position: fixed; inset: 0; overflow: hidden; background: var(--page); touch-action: none; }
+.screen { position: fixed; inset: 0; overflow: hidden; overflow: clip; background: var(--page); touch-action: none; }
 .screen.hand { cursor: grab; } .screen.panning { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .3s var(--ease); }
 .screen.out .world, .screen.out .stage { opacity: 0; pointer-events: none; }
@@ -364,3 +364,41 @@ svg.cables { z-index: 0; }
 
 .chain-name { display: flex; gap: var(--gap); align-items: baseline; justify-content: space-between; padding: 0 6px 12px; }
 @media (prefers-reduced-motion: reduce) { .hl, .hl.on { transition: none; } }
+
+/* ============================================================ the bar (v5): small by default */
+.world.flying { transition: transform .7s var(--spring); }
+/* A new block, waiting for its kind: dashed, with a plus. */
+.blk.empty { width: 210px; height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px; background: transparent; box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); cursor: default; }
+.blk.empty .plus { color: var(--muted); line-height: 1; }
+.blk.empty .types { margin-top: 18px; justify-content: center; }
+/* The pill: every project as a dot in its health colour. */
+.pdots { display: inline-flex; gap: 7px; padding: 0 8px; align-items: center; flex: none; }
+.pdot { width: 10px; height: 10px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--faint); transition: transform .25s var(--spring); }
+.pdot:hover, .pdot:focus-visible { transform: scale(1.5); }
+.pdot.ok { background: var(--ok); } .pdot.busy { background: var(--busy); } .pdot.err { background: var(--err); }
+.say .tick { transition: opacity .3s var(--ease); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.say .tick.out { opacity: 0; }
+.step { display: inline-flex; align-items: center; gap: 4px; flex: none; padding-left: 4px; }
+.step .t-note { white-space: nowrap; }
+.pill .m-btn { flex: none; }
+/* The strip: one block, its state, and the few things you'd do with it. */
+.strip { width: 452px; max-width: 100%; padding: 6px; display: grid; gap: 6px; }
+.strip.wide { width: 540px; }
+.strip .r1 { display: flex; align-items: center; gap: 10px; height: 40px; padding-left: 6px; min-width: 0; }
+.strip .r1 .kind { white-space: nowrap; }
+.strip .r1 .st { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.strip .r2 { display: flex; gap: 6px; flex-wrap: wrap; }
+.strip .r2 .m-btn { height: 36px; padding: 0 14px; text-decoration: none; }
+.strip-more { display: grid; gap: var(--gap); max-height: min(56vh, 560px); overflow-y: auto; scrollbar-width: none; padding-top: 2px; }
+.strip-more::-webkit-scrollbar { display: none; }
+/* The palette: type to jump or act. */
+.pal { width: 452px; max-width: 100%; padding: 6px; }
+.pal kbd { font: inherit; font-size: var(--note); color: var(--muted); background: var(--page); border-radius: 6px; padding: 1px 7px; }
+.pal-list { position: relative; max-height: min(46vh, 360px); overflow-y: auto; padding: 6px 0 2px; display: grid; gap: 2px; scrollbar-width: none; }
+.pal-sec { padding: 8px 10px 4px; }
+.pal-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 44px; padding: 0 10px; border-radius: 14px; border: 0; background: none; text-align: left; cursor: pointer; width: 100%; color: inherit; }
+.pal-item .t-note { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+.pal-item.on { background: var(--surface); }
+.w-chip.plain { background: var(--surface); color: var(--muted); }
+.w-chip.plain svg { width: 16px; height: 16px; }
+.pal-item.on .w-chip.plain { background: var(--raised); }

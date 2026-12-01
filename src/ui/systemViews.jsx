@@ -116,7 +116,7 @@ export function SupabaseBlock({ b, nav, Connected, g }) {
       <Btns>
         <Btn onClick={check} disabled={checking}>{checking ? "Checking…" : "Check now"}</Btn>
         <Link href={`https://supabase.com/dashboard/project/${b.ref}`}>Open in Supabase</Link>
-        <Btn quiet onClick={() => { removeData(b.ref); nav.home(); }}>Remove block</Btn>
+        <Btn quiet onClick={() => { removeData(b.ref); nav.close(); }}>Remove block</Btn>
       </Btns>
       {s?.err && <Err>{s.err}</Err>}
     </>

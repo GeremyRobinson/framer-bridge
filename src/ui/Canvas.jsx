@@ -19,8 +19,8 @@ export function Block({ b, x, y, sel, empty, allowed, onType, style, extra = "" 
   if (empty) {
     return (
       <div className="blk empty" data-b={b.id} style={{ left: x, top: y, ...style }}>
-        <div className="top t-note">New block</div>
-        <p className="t-text">Choose what this is</p>
+        <span className="plus t-figure" aria-hidden="true">+</span>
+        <p className="t-note">New block</p>
         <div className="types">
           {allowed.map((t) => <button key={t} type="button" className="typebtn" title={KINDS[t].name} aria-label={KINDS[t].name} onClick={() => onType(t)}>{kindIcon(t)}</button>)}
         </div>
@@ -57,14 +57,21 @@ export function Canvas({ g, ui, nav, out }) {
       // from, else in the first free spot of the first column.
       const from = pending.from && p[pending.from];
       const fromW = pending.from ? sizeOf(g.blocks.get(pending.from))[0] : UNIT;
-      const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 20 || x > q.x + w + 20 || y + 120 < q.y - 10 || y > q.y + h + 10; });
+      const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 24 || x > q.x + w + 24 || y + UNIT < q.y - 44 || y > q.y + h + 24; });
       let spot = pending.x != null ? { x: pending.x, y: pending.y } : null;
       if (!spot && from) { spot = { x: from.x + fromW + 80, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 130; }
       // From the bar's +: the middle of what's on screen, nudged clear of other blocks.
       if (!spot && screen.current) {
         const v = viewRef.current, el = screen.current;
-        spot = { x: Math.round((el.clientWidth / 2 - v.x) / v.k - UNIT / 2), y: Math.round((el.clientHeight / 2 + 40 - v.y) / v.k - 60) };
-        for (let i = 0; i < 12 && !clear(spot.x, spot.y); i++) spot.y += 130;
+        const c = { x: Math.round((el.clientWidth / 2 - v.x) / v.k - UNIT / 2), y: Math.round((el.clientHeight / 2 + 40 - v.y) / v.k - UNIT / 2) };
+        // The nearest clear spot to the middle, searching outward in rings.
+        spot = c;
+        search: for (let r = 1; r < 20 && !clear(spot.x, spot.y); r++) {
+          for (let a = 0; a < 16; a++) {
+            const t = (a / 16) * Math.PI * 2, x = Math.round(c.x + Math.cos(t) * r * 70), y = Math.round(c.y + Math.sin(t) * r * 70);
+            if (clear(x, y)) { spot = { x, y }; break search; }
+          }
+        }
       }
       if (!spot) { spot = { x: 0, y: 0 }; while (!clear(spot.x, spot.y)) spot.y += 130; }
       p[pending.id] = spot;
@@ -92,6 +99,21 @@ export function Canvas({ g, ui, nav, out }) {
     setView({ k, x: (W - bounds.w * k) / 2, y: 90 + Math.max(20, (H - bounds.h * k) / 2) });
   }, [bounds]);
   useLayoutEffect(() => { if (!touched.current) fit(); }, [fit, all.length]);
+
+  // Picking a block from the bar (a project's dot, the palette, a problem) flies it into
+  // view, just under the bar, at a size you can read.
+  const [flying, setFlying] = useState(false);
+  const flyTo = useCallback((id) => {
+    const el = screen.current, p = pos[id], b = g.blocks.get(id);
+    if (!el || !p || !b) return;
+    const [w, h] = sizeOf(b), W = el.clientWidth, H = el.clientHeight;
+    const k = Math.min(Math.max(viewRef.current.k, 0.8), 1, (W - 40) / (w + 80), (H - 200) / (h + 40));
+    touched.current = true;
+    setFlying(true);
+    setView({ k, x: Math.round(W / 2 - (p.x + w / 2) * k), y: Math.round(150 - p.y * k) });
+    setTimeout(() => setFlying(false), 750);
+  }, [pos, g]);
+  useEffect(() => { if (ui.fly && ui.sel) flyTo(ui.sel); }, [ui.fly]);
   const glide = useRef(0);
   const stopGlide = () => { cancelAnimationFrame(glide.current); glide.current = 0; };
   const pointers = useRef(new Map()); // fingers (and the mouse) that are down: id -> {x, y}
@@ -286,7 +308,12 @@ export function Canvas({ g, ui, nav, out }) {
         const next = { ...saved, [drag.id]: { x: drag.x, y: drag.y } };
         setSaved(next); store.set(posKey, JSON.stringify(next));
         setDrag(null);
-      } else nav.block(pr.id);
+      } else {
+        // Clicked where the bar would cover it, or half off screen: bring it into view.
+        const r = map.current.querySelector(`.blk[data-b="${CSS.escape(pr.id)}"]`)?.getBoundingClientRect();
+        const s = screen.current.getBoundingClientRect();
+        nav.block(pr.id, !!r && (r.top < s.top + 130 || r.bottom > s.bottom - 10 || r.left < s.left || r.right > s.right));
+      }
       return;
     }
     if (pr.type === "link") {
@@ -308,7 +335,7 @@ export function Canvas({ g, ui, nav, out }) {
   const dragPath = linking && (() => { const { a, p } = linking, dx = Math.max(40, (p.x - a.x) * 0.5); return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${p.x - dx} ${p.y} ${p.x} ${p.y}`; })();
   return (
     <div className={`screen${out ? " out" : ""}`} ref={screen} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
-      <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+      <div className={`world${flying ? " flying" : ""}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <div className={`map${linking ? " linking" : ""}`} ref={map} style={{ width: bounds.w, height: bounds.h }}>
           {boxes.map((f) => (
             <div key={f.id} className="frame" style={{ left: f.x, top: f.y }}>

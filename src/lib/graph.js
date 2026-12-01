@@ -249,3 +249,14 @@ export function frames(blocks, links, pos) {
     };
   }).filter(Boolean);
 }
+
+/**
+ * Your projects, for the bar: blocks joined by cables, each with a name, its worst light,
+ * and the block to open when you pick it. [{ id, name, st, lead, blocks }]
+ */
+export function projectsOf(blocks, links) {
+  return components(blocks, links).filter((c) => c.length > 1).map((comp) => {
+    const lead = comp.find((b) => b.type === "repo" && b.project) || comp.find((b) => b.type === "repo") || comp[0];
+    return { id: comp.map((b) => b.id).sort()[0], name: lead.name, st: worst(...comp.map((b) => b.st)), lead: lead.id, blocks: comp };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
