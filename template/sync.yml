@@ -111,6 +111,9 @@ jobs:
             if (pageFailures.length) throw new Error("pages failed: " + pageFailures.join(", "));
             console.log(`OK: ${r.pages.length} pages, ${r.files} files`);
           '
+          # The builder's "Made in" badge is removed by the export; say so if one slipped through.
+          left=$(grep -rlE -- '-badge-container' _site --include=*.html || true)
+          if [ -n "$left" ]; then echo "::warning::Badge still in: $left"; fi
       - name: Save the design project
         # Pages, layers, CMS, code files, styles and images, as plain files.
         # A problem here never blocks the site: the last saved copy stays.
