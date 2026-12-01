@@ -2,7 +2,7 @@
 // and hosting Bridge didn't set up, and the size picker every block has.
 
 import { useEffect, useState } from "react";
-import { S, say, changed, addData, removeData, setImpact, setSize, removeWire } from "../lib/bridge.js";
+import { S, say, changed, addData, removeData, setImpact, setSize, removeWire, addWire } from "../lib/bridge.js";
 import { supa, loadSupabase, loadRepo, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE } from "../lib/systems.js";
 import { KINDS, defaultSize } from "../lib/graph.js";
 import { ago, host } from "../lib/format.js";
@@ -42,7 +42,7 @@ export function SupabaseConnect({ onDone }) {
 }
 
 /** Pick one of your Supabase projects for a new block; the one named like the app first. */
-export function SupabasePick({ to, nav, g }) {
+export function SupabasePick({ to, from, nav, g }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState("");
   const [, bump] = useState(0);
@@ -61,7 +61,8 @@ export function SupabasePick({ to, nav, g }) {
   const sorted = (list || []).slice().sort((a, b) => (b.name.toLowerCase() === name) - (a.name.toLowerCase() === name));
   const pick = (p) => {
     addData(p, to);
-    say(target ? `${p.name} now feeds ${target.name}` : `Added ${p.name}`);
+    if (from) addWire(from.id, `s:${p.ref}`);
+    say(target ? `${p.name} now feeds ${target.name}` : from ? `Connected ${from.name} to ${p.name}` : `Added ${p.name}`);
     loadSupabase(p.ref, { usage: true });
     nav.block(`s:${p.ref}`);
   };
@@ -115,7 +116,6 @@ export function SupabaseBlock({ b, nav, Connected, g }) {
       <Btns>
         <Btn onClick={check} disabled={checking}>{checking ? "Checking…" : "Check now"}</Btn>
         <Link href={`https://supabase.com/dashboard/project/${b.ref}`}>Open in Supabase</Link>
-        {feeds.map((f) => <Btn key={f.id} quiet onClick={() => removeWire(b.id, f.id)}>Disconnect {f.name}</Btn>)}
         <Btn quiet onClick={() => { removeData(b.ref); nav.home(); }}>Remove block</Btn>
       </Btns>
       {s?.err && <Err>{s.err}</Err>}

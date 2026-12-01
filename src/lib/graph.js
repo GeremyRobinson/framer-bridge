@@ -20,7 +20,7 @@ export const KINDS = {
   repo: { name: "GitHub repository", cat: "code", to: ["repo", "pages", "vercel"], sizes: ["s", "m", "l"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
   pages: { name: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
   vercel: { name: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
-  domain: { name: "Domain", cat: "address", to: [], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
+  domain: { name: "Domain", cat: "address", to: ["repo", "supabase"], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
   supabase: { name: "Supabase", cat: "data", to: ["pages", "vercel"], sizes: ["s", "m", "l"], what: "A database, sign-in and more. Bridge shows what it's used for and whether it's answering." },
 };
 export const CATS = { design: "Design", code: "Code", host: "Hosting", data: "Data", address: "Address" };
@@ -100,7 +100,7 @@ export function graph() {
     }
   }
 
-  // Supabase projects, and the apps they feed.
+  // Supabase projects, and the apps they feed. Cables drawn by hand join anything to anything.
   for (const d of S.data) {
     const s = S.supa.get(d.ref);
     const [st, words] = supaState(s);
@@ -108,7 +108,10 @@ export function graph() {
   }
   for (const w of S.wires) {
     const a = blocks.get(w.from), b = blocks.get(w.to);
-    if (a && b) link(a.id, b.id, a.st === "err" ? "err" : a.st === "ok" ? "ok" : "", { wire: true });
+    if (!a || !b) continue;
+    // A database's cable carries its health; any other drawn cable is just a connection.
+    const st = a.type === "supabase" ? (a.st === "err" ? "err" : a.st === "ok" ? "ok" : "") : "drawn";
+    link(a.id, b.id, st, { wire: true });
   }
   // When a database stops, what it feeds is only partly up, and so is what that serves.
   for (const l of links) {
@@ -131,14 +134,21 @@ export function graph() {
   return { blocks, links };
 }
 
-/** Can a cable from block a end at block b? */
+/**
+ * Can a cable from block a end at block b? Anything can connect to anything not already
+ * joined to it. Where Bridge knows what a connection means it acts on it (meaning(a, b));
+ * otherwise the cable is simply drawn and kept.
+ */
 export function canLink(a, b, links) {
-  if (!a || !b || a.id === b.id) return false;
-  if (links.some((l) => l.from === a.id && l.to === b.id)) return false;
-  if (a.type === "framer") return b.type === "repo" && !b.project;
-  if (a.type === "repo") return b.type === "repo";
-  if (a.type === "supabase") return b.type === "vercel" || b.type === "pages";
-  return false;
+  if (!a || !b || a.id === b.id || b.id === "pending") return false;
+  return !links.some((l) => (l.from === a.id && l.to === b.id) || (l.from === b.id && l.to === a.id));
+}
+/** What Bridge does with a cable from a to b: "sync", "copy", "data" or null (just drawn). */
+export function meaning(a, b) {
+  if (a.type === "framer" && b.type === "repo" && !b.project) return "sync";
+  if (a.type === "repo" && b.type === "repo") return "copy";
+  if (a.type === "supabase") return "data";
+  return null;
 }
 
 // ------------------------------------------------------------------ where blocks sit
@@ -146,8 +156,8 @@ export function canLink(a, b, links) {
 const COLS = { framer: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
 const GAP_X = 80, GAP_Y = 32;
 /** Room between projects, for each frame's name above it. */
-export const FRAME = { pad: 24, top: 58 };
-const PROJECT_GAP = FRAME.top + FRAME.pad + 40;
+export const FRAME = { pad: 0, top: 36 };
+const PROJECT_GAP = FRAME.top + 56;
 
 /** Blocks joined by cables, each set once: [[block, …], …], largest connections first. */
 export function components(blocks, links) {
@@ -173,11 +183,14 @@ export function layout(blocks, links, saved = {}) {
   const pos = {};
   const incoming = new Set(links.map((l) => l.to));
   const col = (b) => (b.type === "repo" && !b.project && !incoming.has(b.id) && links.some((l) => l.from === b.id && blocks.get(l.to)?.type === "repo") ? 0 : COLS[b.type]);
-  // Each column is as wide as its widest block.
-  const colW = [0, 0, 0, 0];
-  for (const b of blocks.values()) colW[col(b)] = Math.max(colW[col(b)], sizeOf(b)[0]);
-  const colX = [FRAME.pad];
-  for (let c = 1; c < 4; c++) colX[c] = colX[c - 1] + (colW[c - 1] || UNIT) + GAP_X;
+  // Each project's columns are as wide as its widest block in them.
+  let colX = [0];
+  const columnsFor = (bs) => {
+    const colW = [UNIT, UNIT, UNIT, UNIT];
+    for (const b of bs) colW[col(b)] = Math.max(colW[col(b)], sizeOf(b)[0]);
+    colX = [0];
+    for (let c = 1; c < 4; c++) colX[c] = colX[c - 1] + colW[c - 1] + GAP_X;
+  };
   const nextY = [0, 0, 0, 0];
   const place = (b, minY = 0) => {
     if (pos[b.id]) return pos[b.id];
@@ -200,33 +213,39 @@ export function layout(blocks, links, saved = {}) {
   const joined = comps.filter((c) => c.length > 1), alone = comps.filter((c) => c.length === 1).map((c) => c[0]);
   let top = FRAME.top;
   for (const comp of joined) {
+    columnsFor(comp);
     nextY.fill(top);
     const starts = comp.filter((b) => !incoming.has(b.id)).sort((a, b) => (a.type === "supabase") - (b.type === "supabase"));
     for (const b of starts) { const p = place(b, top); down(b, p.y); }
     for (const b of comp) place(b, top);
+    // A project with no Framer site starts at the left edge like the rest.
+    const left = Math.min(...comp.map((b) => pos[b.id].x));
+    if (left > 0) for (const b of comp) pos[b.id] = { ...pos[b.id], x: pos[b.id].x - left };
     top = Math.max(...nextY) - GAP_Y + PROJECT_GAP;
   }
   nextY.fill(joined.length ? top - FRAME.top : 0);
+  columnsFor(alone);
   alone.sort((a, b) => (a.loose ? 1 : 0) - (b.loose ? 1 : 0));
   for (const b of alone) place(b);
   for (const [id, p] of Object.entries(saved)) if (pos[id]) pos[id] = p;
   return pos;
 }
 
-/** The frame around each project: { id, name, note, x, y, w, h } from where its blocks are. */
+/**
+ * Each project's name: { id, name, note, st, x, y }, a label just above its top-left
+ * block, so it moves with the blocks. There's no box: cables already show what belongs together.
+ */
 export function frames(blocks, links, pos) {
   return components(blocks, links).filter((c) => c.length > 1).map((comp) => {
-    const ps = comp.map((b) => ({ b, p: pos[b.id] })).filter((x) => x.p);
+    const ps = comp.filter((b) => pos[b.id]);
     if (!ps.length) return null;
-    const x0 = Math.min(...ps.map(({ p }) => p.x)), y0 = Math.min(...ps.map(({ p }) => p.y));
-    const x1 = Math.max(...ps.map(({ b, p }) => p.x + sizeOf(b)[0])), y1 = Math.max(...ps.map(({ b, p }) => p.y + sizeOf(b)[1]));
-    const lead = comp.find((b) => b.type === "repo" && b.project) || comp.find((b) => b.type === "repo") || comp[0];
-    const kinds = new Set(comp.map((b) => KINDS[b.type].cat));
+    const first = ps.reduce((a, b) => (pos[b.id].y < pos[a.id].y - 4 || (Math.abs(pos[b.id].y - pos[a.id].y) <= 4 && pos[b.id].x < pos[a.id].x) ? b : a));
+    const lead = comp.find((b) => b.type === "repo" && b.project) || comp.find((b) => b.type === "repo") || first;
     const st = worst(...comp.map((b) => b.st));
     return {
       id: comp.map((b) => b.id).sort()[0], name: lead.name, st,
       note: `${comp.length} systems${st === "ok" ? ", all up" : st === "err" ? ", one needs a look" : comp.some((b) => b.dataDown) ? ", partly up" : ""}`,
-      kinds: [...kinds], x: x0 - FRAME.pad, y: y0 - FRAME.top, w: x1 - x0 + FRAME.pad * 2, h: y1 - y0 + FRAME.top + FRAME.pad,
+      x: pos[first.id].x, y: pos[first.id].y - FRAME.top,
     };
   }).filter(Boolean);
 }

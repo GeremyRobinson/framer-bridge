@@ -102,18 +102,47 @@ the secret once a repo has no links left.
 
 ## The canvas and the bar
 
-The canvas shows every connection as blocks joined by cables:
+The canvas is a map of your projects: every block is a system, every cable a
+connection. Blocks joined by cables form a project, named just above its top-left
+block. Anything can connect to anything. Where Bridge knows what a connection means
+it acts on it; any other cable is kept as you drew it.
 
-| Block | Its cable goes to | Cable colour |
+| Block | Kind | What its cable does |
 | --- | --- | --- |
-| Framer site | the repository it's exported into | teal |
-| GitHub repository | its hosting, or another repository it copies a folder into | blue to hosting, violet to a repository |
-| GitHub Pages, Vercel | the site's domains | grey |
-| Domain | | |
+| Framer site | Design (teal) | into a repository: Bridge exports the site there on every publish |
+| GitHub repository | Code (violet) | into another repository: copies a folder over on every push |
+| GitHub Pages, Vercel | Hosting (blue) | out to the site's domains |
+| Supabase | Data (pink) | into the hosting of the app that reads it |
+| Domain | Address (grey) | |
 
-Drag from a block's dot to another block to connect them: while you drag, only the
-blocks that can take the cable stay lit. Drop on empty space (or double-click it)
-for a new block, then choose what it is. Drag a block to move it; positions are
+The colour says what kind of system a block is, and a cable is the colour of what
+flows through it (its source). Green, amber and red only ever mean health, which is
+why Supabase is pink here rather than its own green. A cable that only shows a
+connection Bridge doesn't act on is solid, with no light running along it.
+
+Each block is a widget in one of three sizes on a 210px grid, like Home Screen
+widgets: small answers one question (is it up, and the one number that matters),
+medium adds the trend under it (deploys per day, people over two weeks), large adds a
+row for everything the system is used for. Pick a size from the block's view in the
+bar. Numbers switch like a ledger when they change: only the changed characters
+flick, on a soft highlight in the colour of what the change means.
+
+Bridge reads any repository on the canvas, not only the ones it syncs: its version,
+its last push, and its production deploys, which Vercel and GitHub Pages both record
+on GitHub, so hosting needs no extra login. A repository that uses Supabase offers to
+add its Supabase project. Supabase blocks show what the project is used for (the
+database and how full it is, sign-in, live updates, scheduled jobs, functions,
+storage) and are checked every minute. When one stops answering, its cable turns red,
+the app it feeds and that app's address are marked partly up, and the block says what
+stops, in a line you write. Supabase needs an access token from
+supabase.com/dashboard/account/tokens, kept in the browser. Its account API only
+answers its own website, so Bridge asks through its one server function,
+`api/supabase.js` on Vercel, which passes the token along for a fixed set of
+read-only calls and keeps nothing.
+
+Drag from a block's dot to another block to connect them. Drop on empty space (or
+double-click it) for a new block, then choose what it is; the bar's + puts one in the
+middle of what's on screen. Drag a block to move it; positions are
 kept in your browser. Drag across two or more cables on an empty part of the canvas
 to tie them into a bundle, drag a tie to slide it, double-click it to cut it. Ties
 are springy and kept in your browser; the cables are drawn by `src/lib/cables.js`.
@@ -121,8 +150,8 @@ It moves like a design tool. With a mouse or trackpad: scroll to move around, pi
 or ⌘/ctrl-scroll to zoom, hold space (or the middle button) and drag to move, ⌘+ and
 ⌘− to zoom, ⌘0 for 100%, F to fit. On a touch screen: drag empty space to move (a
 fling keeps gliding), pinch to zoom, and hold a finger still to start tying cables.
-Tablets get the same canvas; only phones (600px wide or less) stack the blocks, one
-connection after another.
+Tablets get the same canvas; only phones (600px wide or less) stack each project's
+blocks, one under another.
 
 Everything else lives in the bar at the top. At rest it says what's happening (how
 many sites, a countdown to the next check, a site syncing or failing). Click it, or
@@ -154,9 +183,12 @@ A failed export never replaces the live site: the last good version stays up.
 ## Developing
 
 The app is React, built with Vite. `src/lib/` holds everything that talks to
-GitHub (no React in it); `src/ui/` holds the masters (`masters.jsx`, the only
-building blocks the screens use), the bar (`Island.jsx`, `views.jsx`) and the
-canvas (`Canvas.jsx`). Type comes in three sizes, set in `src/styles.css`.
+GitHub and Supabase (no React in it; `systems.js` reads repositories, deploys and
+Supabase); `src/ui/` holds the masters (`masters.jsx` and the widget masters in
+`Widgets.jsx`: chip, switching figure, bars, spark, meter, use row), the bar
+(`Island.jsx`, `views.jsx`, `systemViews.jsx`) and the canvas (`Canvas.jsx`). Type
+comes in three sizes, set in `src/styles.css`. `api/supabase.js` is the one server
+function, run by Vercel.
 
 ```sh
 npm install
@@ -166,8 +198,9 @@ sh scripts/build-site.sh && npm test   # builds _site, then tests it in Chromium
 
 `npm test` drives the built app against an in-memory GitHub
 (`tests/mock-github.mjs`) through every feature: signing in, syncing, pausing,
-settings, connecting a site, linking and unlinking repositories, domains, the phone
-layout and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
+settings, connecting a site, linking and unlinking repositories, domains, a project
+on Vercel with Supabase (and Supabase going down), drawn cables, widget sizes, the
+tablet and phone layouts and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
 it also copies `template/` (the files Bridge installs in a repository) into the site.
 
 ## Font

@@ -28,7 +28,7 @@ export function Block({ b, x, y, sel, empty, allowed, onType, style, extra = "" 
     );
   }
   const k = KINDS[b.type];
-  const hasIn = b.type !== "framer";
+  const hasIn = true;
   const cls = ["blk", b.type, `c-${k.cat}`, `size-${b.size}`, b.st === "err" && "err-c", b.st === "busy" && b.dataDown && "warn-c", sel && "sel"].filter(Boolean).join(" ");
   return (
     <div className={cls + extra} data-b={b.id} style={{ left: x, top: y, ...style }}>
@@ -46,6 +46,10 @@ export function Canvas({ g, ui, nav, out }) {
   const posKey = `framer-bridge:positions:${login}`;
   const [saved, setSaved] = useState(() => store.json(posKey, {}));
   const pending = ui.pending;
+  const screen = useRef(null), map = useRef(null), svg = useRef(null), cables = useRef(null);
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const pos = useMemo(() => {
     const p = layout(g.blocks, g.links, saved);
     if (pending) {
@@ -56,17 +60,19 @@ export function Canvas({ g, ui, nav, out }) {
       const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 20 || x > q.x + w + 20 || y + 120 < q.y - 10 || y > q.y + h + 10; });
       let spot = pending.x != null ? { x: pending.x, y: pending.y } : null;
       if (!spot && from) { spot = { x: from.x + fromW + 80, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 130; }
-      if (!spot) { spot = { x: 24, y: 0 }; while (!clear(spot.x, spot.y)) spot.y += 130; }
+      // From the bar's +: the middle of what's on screen, nudged clear of other blocks.
+      if (!spot && screen.current) {
+        const v = viewRef.current, el = screen.current;
+        spot = { x: Math.round((el.clientWidth / 2 - v.x) / v.k - UNIT / 2), y: Math.round((el.clientHeight / 2 + 40 - v.y) / v.k - 60) };
+        for (let i = 0; i < 12 && !clear(spot.x, spot.y); i++) spot.y += 130;
+      }
+      if (!spot) { spot = { x: 0, y: 0 }; while (!clear(spot.x, spot.y)) spot.y += 130; }
       p[pending.id] = spot;
     }
     return p;
   }, [g, saved, pending]);
   const [drag, setDrag] = useState(null); // moving a block: { id, x, y }
   const [linking, setLinking] = useState(null); // drawing a cable: { from, a: {x,y}, p: {x,y}, over }
-  const screen = useRef(null), map = useRef(null), svg = useRef(null), cables = useRef(null);
-  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
-  const viewRef = useRef(view);
-  viewRef.current = view;
   const touched = useRef(false);
 
   // Where everything is, with a block being dragged where it's being dragged.
@@ -305,8 +311,8 @@ export function Canvas({ g, ui, nav, out }) {
       <div className="world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <div className={`map${linking ? " linking" : ""}`} ref={map} style={{ width: bounds.w, height: bounds.h }}>
           {boxes.map((f) => (
-            <div key={f.id} className="frame" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
-              <span className="t-text clip">{f.name}</span><span className="t-note clip">{f.note}</span>
+            <div key={f.id} className="frame" style={{ left: f.x, top: f.y }}>
+              <Dot st={f.st} /><span className="t-text">{f.name}</span><span className="t-note">{f.note}</span>
             </div>
           ))}
           <svg className="cables" ref={svg} />

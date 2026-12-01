@@ -37,8 +37,15 @@ export function Tabs({ items, value, onChange, label }) {
   const ref = useRef(null);
   const [slide, setSlide] = useState(null);
   useLayoutEffect(() => {
-    const on = ref.current?.querySelector('[aria-pressed="true"]');
-    if (on) setSlide({ width: on.offsetWidth, transform: `translateX(${on.offsetLeft}px)` });
+    // Measured again whenever the pill changes size (fonts arriving, the bar opening).
+    const measure = () => {
+      const on = ref.current?.querySelector('[aria-pressed="true"]');
+      if (on) setSlide({ width: on.offsetWidth, transform: `translateX(${on.offsetLeft}px)` });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (ref.current) ro.observe(ref.current);
+    return () => ro.disconnect();
   }, [value, items.length]);
   return (
     <div className="m-tabs" ref={ref} role="group" aria-label={label}>

@@ -159,7 +159,7 @@ function RepoFace({ b }) {
     <>
       <Head b={b} label="GitHub" />
       <p className="t-text clip w-name">{b.name}</p>
-      <Fig value={!i?.loaded ? "–" : version || short(i.pushedAt)} note={!i?.loaded ? "" : version ? "version on main" : "since the last push"} />
+      <Fig value={!i?.loaded ? "–" : version || short(i.pushedAt)} note={!i?.loaded ? "" : version ? "version" : "since the last push"} />
       {b.size !== "s" && i?.message && <p className="t-note clip">{i.message}</p>}
       {b.size === "l" && i?.loaded && (
         <div className="w-uses">

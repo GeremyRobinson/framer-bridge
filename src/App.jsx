@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { S, subscribe, start, changed, addWire, say } from "./lib/bridge.js";
 import { loadRepo, loadSupabase, hasSupabaseToken } from "./lib/systems.js";
 import { checkDomain } from "./lib/domains.js";
-import { graph, domainChecks } from "./lib/graph.js";
+import { graph, domainChecks, meaning } from "./lib/graph.js";
 
 const checking = new Set();
 import { Island } from "./ui/Island.jsx";
@@ -63,16 +63,20 @@ export function App() {
       block: (id) => set({ view: "block", sel: id, pending: null }),
       add: () => newAt(null, null, null),
       newAt,
-      newFrom: (b) => newAt(null, null, b),
+      /** A new block joined to b; kind skips the choice when the button already said it. */
+      newFrom: (b, kind) => newAt(null, null, b, kind ? { kind } : {}),
       /** A Supabase block for the app b, wired to it. */
       dataFor: (b) => newAt(null, null, null, { allowed: ["supabase"], kind: "supabase", to: b.id }),
       pickKind: (kind) => setUi((u) => ({ ...u, view: "choose", pending: u.pending && { ...u.pending, kind, n: Math.random() } })),
       cancelNew: () => set({ view: "home", pending: null }),
       back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "home" })),
+      // A cable dropped on a block: Bridge acts on the connections it understands, and
+      // keeps every other one as drawn.
       connect: (a, b) => {
-        if (a.type === "framer") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
-        else if (a.type === "repo") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
-        else if (a.type === "supabase") { addWire(a.id, b.id); say(`${a.name} now feeds ${b.name}`); set({ view: "block", sel: a.id, pending: null }); }
+        const m = meaning(a, b);
+        if (m === "sync") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
+        else if (m === "copy") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
+        else { addWire(a.id, b.id); say(m === "data" ? `${a.name} now feeds ${b.name}` : `Connected ${a.name} to ${b.name}`); set({ view: "block", sel: m === "data" ? a.id : b.id, pending: null }); }
       },
     };
   }, [g]);

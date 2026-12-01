@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   S, say, changed, sync, pull, checkAll, setProject, setLinks, addRepo, addSite, removeSite, addRepoSource, removeRepoSource,
-  allLinks, signOut, refreshProject, oneClick, signInWithGitHub, signInWithToken, parseRepo,
+  allLinks, signOut, refreshProject, oneClick, signInWithGitHub, signInWithToken, parseRepo, addWire, removeWire,
 } from "../lib/bridge.js";
 import { model, activityItems, linkActivity, linkState, liveUrl, onVercel, vercelImportUrl, pub } from "../lib/status.js";
 import { connectSite, createLink, checkLink, saveSettings, setPaused, unlink } from "../lib/actions.js";
@@ -49,17 +49,17 @@ export function Pill({ g, ui, nav, phone }) {
     if (st === "busy") lead = <Ring spin sm c="busy" />;
     if (st === "err") lead = <Ring sm c="err" />;
     say_ = <>{st === "ok" && <Dot st="ok" ping />}<span>{S.note.text}</span></>;
+  } else if (dataDown) {
+    lead = <Ring sm c="err" />;
+    const fed = g.links.filter((l) => l.from === dataDown.id).map((l) => g.blocks.get(l.to)?.name).filter(Boolean);
+    say_ = <><span>{fed[0] || dataDown.name}: Supabase {dataDown.words === "Paused" ? "is paused" : "isn't answering"}</span></>;
+    chip = <Btn onClick={(e) => { e.stopPropagation(); nav.block(dataDown.id); }}>Look</Btn>;
   } else if (busy) {
     const m = model(busy);
     lead = <Ring spin sm c="busy" />;
     say_ = <><span>Syncing {busy.full.split("/")[1]}</span>{!phone && <span className="muted">{m.step}</span>}</>;
     if (m.since) chip = <span className="chip">{since(m.since)}</span>;
     track = true;
-  } else if (dataDown) {
-    lead = <Ring sm c="err" />;
-    const fed = g.links.filter((l) => l.from === dataDown.id).map((l) => g.blocks.get(l.to)?.name).filter(Boolean);
-    say_ = <><span>{fed[0] || dataDown.name}: Supabase {dataDown.words === "Paused" ? "is paused" : "isn't answering"}</span></>;
-    chip = <Btn onClick={(e) => { e.stopPropagation(); nav.block(dataDown.id); }}>Look</Btn>;
   } else if (err) {
     lead = <Ring sm c="err" />;
     say_ = <><span>{err.full.split("/")[1]}</span><span className="muted">{model(err).why}</span></>;
@@ -263,7 +263,11 @@ const BlockBody = ({ Body, ...rest }) => <Body {...rest} />;
 function Connected({ b, g, nav }) {
   const rows = g.links.filter((l) => l.from === b.id || l.to === b.id).map((l) => {
     const out = l.from === b.id, o = g.blocks.get(out ? l.to : l.from);
-    return o && { key: l.id, st: o.st, title: <a href="#" onClick={(e) => { e.preventDefault(); nav.block(o.id); }}>{o.name}</a>, note: `${out ? "Sends to" : "Gets from"} · ${KINDS[o.type].name}` };
+    return o && {
+      key: l.id, st: o.st, title: <a href="#" onClick={(e) => { e.preventDefault(); nav.block(o.id); }}>{o.name}</a>,
+      note: `${l.wire && l.st === "drawn" ? "Drawn by you" : out ? "Sends to" : "Gets from"} · ${KINDS[o.type].name}`,
+      end: l.wire ? <button type="button" className="copy" onClick={() => removeWire(l.from, l.to)}>Disconnect</button> : undefined,
+    };
   }).filter(Boolean);
   if (!rows.length) return null;
   return <Widget label="Connected"><div style={{ marginTop: 10 }}><Rows items={rows} /></div></Widget>;
@@ -284,7 +288,7 @@ function FramerBlock({ b, g, nav }) {
       )}
       <Connected b={b} g={g} nav={nav} />
       <Btns>
-        <Btn onClick={() => nav.newFrom(b)}>Connect to a repository</Btn>
+        <Btn onClick={() => nav.newFrom(b, "repo")}>Connect to a repository</Btn>
         <Link href={b.url}>View site</Link>
         {b.loose && <Btn quiet onClick={() => { removeSite(b.url); nav.home(); }}>Remove block</Btn>}
       </Btns>
@@ -350,7 +354,7 @@ function SiteOverview({ p, b, g, nav }) {
         <Btn quiet onClick={togglePause} disabled={pausing}>{p.paused ? "Resume auto-sync" : "Pause"}</Btn>
         <Btn quiet onClick={copy}>Copy address</Btn>
         <Link href={`https://github.com/${p.full}`}>Open on GitHub</Link>
-        <Btn quiet onClick={() => nav.newFrom(b)}>Copy a folder to…</Btn>
+        <Btn quiet onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
       </Btns>
     </>
   );
@@ -483,7 +487,7 @@ function RepoBlock({ b, g, nav }) {
       <RepoLinks full={b.full} />
       <Btns>
         {d?.links.pull.length > 0 && <Btn onClick={() => pull(b.full)}>Copy now</Btn>}
-        <Btn onClick={() => nav.newFrom(b)}>Copy a folder to…</Btn>
+        <Btn onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
         <Link href={`https://github.com/${b.full}`}>Open on GitHub</Link>
         {b.loose && <Btn quiet onClick={() => { removeRepoSource(b.full); nav.home(); }}>Remove block</Btn>}
       </Btns>
@@ -522,7 +526,7 @@ function HostBlock({ b, g, nav }) {
       </div>
       <Connected b={b} g={g} nav={nav} />
       <Btns>
-        <Btn onClick={() => nav.newFrom(b)}>Add a domain</Btn>
+        <Btn onClick={() => nav.newFrom(b, "domain")}>Add a domain</Btn>
         <Link href={url}>View site</Link>
         {!g.links.some((l) => l.to === b.id && g.blocks.get(l.from)?.type === "supabase") && <Btn quiet onClick={() => nav.dataFor(b)}>Connect Supabase</Btn>}
       </Btns>
@@ -572,11 +576,10 @@ function DomainBlock({ b, g, nav }) {
 
 /** What a new block can be, given what its cable comes from. */
 export function allowedFor(from) {
-  if (!from) return ["framer", "repo", "supabase"];
-  if (from.type === "framer") return ["repo"];
-  if (from.type === "repo") return ["repo"];
-  if (from.type === "pages" || from.type === "vercel") return ["domain"];
-  return [];
+  const any = ["framer", "repo", "supabase"];
+  if (from?.type === "pages" || from?.type === "vercel") return from.project ? ["domain", ...any] : any;
+  if (from?.type === "framer") return ["repo", "framer", "supabase"];
+  return any;
 }
 
 export function Choose({ ui, nav, g }) {
@@ -609,7 +612,7 @@ export function Choose({ ui, nav, g }) {
     return (
       <div className="v">
         <Head label="Supabase" onBack={back} nav={nav} />
-        <SupabasePick to={pend?.to} nav={nav} g={g} />
+        <SupabasePick to={pend?.to} from={from} nav={nav} g={g} />
       </div>
     );
   }
@@ -621,12 +624,13 @@ export function Choose({ ui, nav, g }) {
     if (fromSite) return nav.to("setup", { setup: { framerUrl: from.url, full, isNew } });
     if (from?.type === "repo") return nav.to("link", { link: { src: from.full, dest: full, isNew } });
     addRepoSource(full);
+    if (from) addWire(from.id, `r:${full}`);
     nav.block(`r:${full}`);
   };
   const addTyped = async () => {
     setErr("");
     try {
-      if (kind === "framer") { const url = addSite(typed); return nav.block(`f:${url}`); }
+      if (kind === "framer") { const url = addSite(typed); if (from) addWire(from.id, `f:${url}`); return nav.block(`f:${url}`); }
       if (kind === "domain") {
         const p = S.projects.get(from.project);
         setBusy(true);

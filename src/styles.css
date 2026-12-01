@@ -354,13 +354,13 @@ svg.cables .core.err { stroke: var(--err); }
 .hl { border-radius: 6px; box-shadow: 0 0 0 3px transparent; transition: background-color .7s var(--ease), color .7s var(--ease), box-shadow .7s var(--ease); }
 .hl.on { background: color-mix(in srgb, var(--tone, var(--c, var(--ink))) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone, var(--c, var(--ink))) 22%, transparent); color: var(--tone, var(--c, var(--ink))); transition: none; }
 /* A project: the blocks joined by cables, in a soft frame with its name. */
-.frame { position: absolute; z-index: 0; border-radius: 32px; background: var(--sunk); pointer-events: none; display: flex; gap: var(--gap); align-items: baseline; padding: 18px 24px 0; }
-.frame .t-text { flex: none; max-width: 60%; }
-.frame .t-note { margin-left: auto; }
+/* A project's name, just above its top-left block. No box: the cables show what belongs together. */
+.frame { position: absolute; z-index: 0; pointer-events: none; display: flex; gap: var(--gap); align-items: center; white-space: nowrap; height: 24px; padding-left: 4px; }
+/* A cable drawn by hand: solid, in the colour of where it starts, no light running along it. */
 svg.cables { z-index: 0; }
 .blk { z-index: 1; }
 /* On a phone, each project stacks inside its frame. */
 .phone-screen .blk.size-s, .phone-screen .blk.size-m, .phone-screen .blk.size-l { width: auto; height: auto; min-height: 168px; }
-.phone-screen .chain.framed { background: var(--sunk); border-radius: 28px; padding: 14px; }
+
 .chain-name { display: flex; gap: var(--gap); align-items: baseline; justify-content: space-between; padding: 0 6px 12px; }
 @media (prefers-reduced-motion: reduce) { .hl, .hl.on { transition: none; } }
