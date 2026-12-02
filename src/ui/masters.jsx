@@ -14,7 +14,6 @@ import { Children, useLayoutEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 
 const cx = (...c) => c.filter(Boolean).join(" ");
-const onKey = (fn) => (e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), fn(e));
 
 /** A status light: "ok", "busy", "err", or "" for nothing to do. */
 export const Dot = ({ st = "", ping }) => <i className={cx("m-dot", st === "idle" ? "" : st, ping && "ping")} />;
@@ -123,6 +122,14 @@ export function Head({ lead, back, title, note, status, extra, onClose, closeLab
     </div>
   );
 }
+/**
+ * A section of a block (or of Home), opened from its doorway: Back, its title and the
+ * block's name in the head, close at the end. Its body is widgets opened up (Panels).
+ */
+export const SectionView = ({ title, note, nav, className, children }) => (
+  <View className={cx("sec", className)} head={<Head back={nav.overview} title={title} note={note} onClose={nav.close} />}>{children}</View>
+);
+
 /** A light and a few words: how something is doing. */
 export const Status = ({ st, children }) => <span className="m-status t-note"><Dot st={st} />{children}</span>;
 /** An icon in a grey circle, for a lead slot. */
@@ -154,29 +161,6 @@ export const Callout = ({ lead, st, title, children, tone, more }) => (
     {more && <div className="more">{more}</div>}
   </Card>
 );
-
-/** Figures side by side in one card. */
-export const Stats = ({ children }) => <Card className="m-stats">{children}</Card>;
-/** One figure: a label above, a note under. */
-export const Stat = ({ label, figure, note }) => (
-  <div className="m-stat">
-    <p className="t-note clip">{label}</p>
-    <p className="t-figure clip">{figure}</p>
-    {note && <p className="t-note clip">{note}</p>}
-  </div>
-);
-
-/** A card with a figure that opens in place to show more. */
-export function Expand({ label, figure, note, children, open, onToggle }) {
-  return (
-    <div className={cx("m-card m-expand", open && "open")} role="button" tabIndex={0} aria-expanded={open}
-      onClick={(e) => { if (!e.target.closest("a, button, input")) onToggle(); }} onKeyDown={onKey(onToggle)}>
-      <Stat label={label} figure={figure} note={note} />
-      <span className="icon" aria-hidden="true">{I.down}</span>
-      {open && <div className="more">{children}</div>}
-    </div>
-  );
-}
 
 /** The old grey card with a label, for the sign-in. */
 export function Widget({ label, className, children }) {

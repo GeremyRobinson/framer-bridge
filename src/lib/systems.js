@@ -112,18 +112,31 @@ export async function loadSupabase(ref, { usage = false } = {}) {
   S.supa.set(ref, s);
   try {
     const [health, u] = await Promise.all([supa("health", ref), usage || !s.usage ? supa("usage", ref).catch((e) => (s.usage ? s.usage : Promise.reject(e))) : s.usage]);
+    const was = supaState(s)[1];
     s.health = health;
     s.usage = u;
+    noteChange(ref, was, s);
     s.err = null;
   } catch (err) {
     s.err = err.message;
     s.errStatus = err.status;
     // Bridge's server answered but Supabase didn't: count it as not answering.
+    const was = supaState(s)[1];
     if (err.status && err.status !== 401) s.health = { ...(s.health || {}), status: "UNREACHABLE", services: [] };
+    noteChange(ref, was, s);
   }
   s.checkedAt = new Date().toISOString();
   changed();
   return s;
+}
+
+/** When a Supabase project's state changed while Bridge was open, newest first: [{ ref, st, words, at }]. */
+export const supaChanges = [];
+function noteChange(ref, was, s) {
+  const [st, words] = supaState(s);
+  if (!s.health || was === words || was === "Checking") return;
+  supaChanges.unshift({ ref, st, words, was, at: new Date().toISOString() });
+  supaChanges.length = Math.min(supaChanges.length, 20);
 }
 
 /** [state, words] for a Supabase project: "ok" up, "err" paused or not answering, "" unknown. */
@@ -172,3 +185,80 @@ export function watchSystems() {
   };
   timer = setInterval(run, 60000);
 }
+
+// ------------------------------------------------------------------ digging in
+// What the island's sections show beyond the canvas: a repository's code, runs and
+// people; a Supabase project's tables, jobs, functions and storage.
+
+const firstLine = (m) => String(m || "").split("\n")[0];
+
+/** Recent commits, open pull requests and open issues (pull requests left out). */
+export async function repoCode(full) {
+  const [commits, pulls, issues] = await Promise.all([
+    gh(`/repos/${full}/commits?per_page=10`).catch(() => []),
+    gh(`/repos/${full}/pulls?state=open&per_page=20`).catch(() => []),
+    gh(`/repos/${full}/issues?state=open&per_page=30`).catch(() => []),
+  ]);
+  return {
+    commits: (commits || []).map((c) => ({ sha: c.sha?.slice(0, 7) || "", message: firstLine(c.commit?.message), author: c.author?.login || c.commit?.author?.name || "", at: c.commit?.author?.date || c.commit?.committer?.date, url: c.html_url })),
+    pulls: (pulls || []).map((x) => ({ n: x.number, title: x.title, author: x.user?.login || "", at: x.created_at, url: x.html_url, draft: !!x.draft })),
+    issues: (issues || []).filter((x) => !x.pull_request).map((x) => ({ n: x.number, title: x.title, author: x.user?.login || "", at: x.created_at, url: x.html_url, comments: x.comments || 0 })),
+  };
+}
+
+/** Recent workflow runs, across every workflow: [{ id, name, st, words, at, took, url, branch, event }]. */
+export async function repoRuns(full) {
+  const r = await gh(`/repos/${full}/actions/runs?per_page=15`);
+  return (r.workflow_runs || []).map((x) => {
+    const at = x.run_started_at || x.created_at;
+    const done = x.status === "completed";
+    const st = !done ? "busy" : x.conclusion === "success" ? "ok" : ["failure", "timed_out", "startup_failure"].includes(x.conclusion) ? "err" : "";
+    const words = !done ? "Running" : { success: "Succeeded", failure: "Failed", cancelled: "Cancelled", skipped: "Skipped", timed_out: "Timed out", startup_failure: "Couldn't start" }[x.conclusion] || "Done";
+    return { id: x.id, name: x.name || x.display_title || "Workflow", title: firstLine(x.display_title), st, words, at, took: done ? Math.max(0, Math.round((new Date(x.updated_at) - new Date(at)) / 1000)) : null, url: x.html_url, branch: x.head_branch || "", event: x.event };
+  });
+}
+
+/** Run a finished workflow run again. */
+export const rerun = (full, id) => gh(`/repos/${full}/actions/runs/${id}/rerun`, { method: "POST" });
+
+const ROLE = { admin: "Admin", maintain: "Maintainer", write: "Can push", push: "Can push", triage: "Can triage", read: "Can read", pull: "Can read" };
+const roleOf = (perm) => (perm?.admin ? "Admin" : perm?.maintain ? "Maintainer" : perm?.push ? "Can push" : perm?.triage ? "Can triage" : "Can read");
+
+/** Who can work on a repository, and who has been invited: { people, invites }. */
+export async function repoPeople(full) {
+  const [people, invites] = await Promise.all([
+    gh(`/repos/${full}/collaborators?affiliation=all&per_page=100`),
+    gh(`/repos/${full}/invitations?per_page=100`).catch((err) => (err.status === 403 || err.status === 404 ? [] : Promise.reject(err))),
+  ]);
+  return {
+    people: people.map((u) => ({ login: u.login, role: ROLE[u.role_name] || roleOf(u.permissions), url: u.html_url || `https://github.com/${u.login}` })),
+    invites: invites.map((i) => ({ id: i.id, login: i.invitee?.login || i.email || "someone", at: i.created_at, role: ROLE[i.permissions] || "Can push" })),
+  };
+}
+
+/** A GitHub username, as GitHub allows them. */
+export const isUsername = (v) => /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(v);
+
+/** Invite someone to push to a repository. Resolves "invited", or "already" when they're in. */
+export async function invite(full, login) {
+  const r = await gh(`/repos/${full}/collaborators/${encodeURIComponent(login)}`, { method: "PUT", body: { permission: "push" } });
+  return r ? "invited" : "already";
+}
+export const cancelInvite = (full, id) => gh(`/repos/${full}/invitations/${id}`, { method: "DELETE" });
+
+/** Plain words for what went wrong with people. */
+export function peopleError(err, login) {
+  if (err.status === 403) return "Only an admin of this repository can see and invite people. Ask its owner.";
+  if (err.status === 404) return login ? `GitHub has no one called ${login}.` : "GitHub won't show who can work on this repository.";
+  if (err.status === 422) return err.message.includes("already") ? `${login} is already invited.` : `GitHub said: ${err.message}`;
+  return err.message;
+}
+
+/** A Supabase project's tables: [{ name, rows, bytes }], biggest first. */
+export const supaTables = (ref) => supa("tables", ref);
+/** Its pg_cron jobs: [{ jobid, name, schedule, active, last: { status, at }, failed, ran }]; [] without pg_cron. */
+export const supaJobs = (ref) => supa("jobs", ref);
+/** Its functions: { db: [name], edge: [{ name, status, updated }] }. */
+export const supaFunctions = (ref) => supa("functions", ref);
+/** Its storage buckets: [{ name, public }]. */
+export const supaStorage = (ref) => supa("storage", ref);

@@ -172,20 +172,6 @@ a { color: inherit; }
 .m-section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .m-section > .label { display: flex; align-items: center; gap: var(--gap); padding: 4px var(--inset) 6px var(--lead-x); }
 .m-section > .label .end { margin-left: auto; flex: none; }
-/* Stat: label, figure, note; side by side in one card. */
-.m-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: var(--inset); padding: 10px var(--inset) 12px var(--lead-x); }
-.m-stat { display: grid; align-content: start; min-width: 0; }
-.m-stat .t-figure { margin-top: 10px; }
-.m-stat .t-note + .t-figure + .t-note { margin-top: 2px; white-space: normal; }
-/* Expand: a card that opens in place, its toggle a 28px circle --p in from the corner. */
-.m-expand { cursor: pointer; transition: background-color .15s; }
-.m-expand:hover { background: color-mix(in srgb, var(--surface) 70%, var(--raised)); }
-.m-expand > .m-stat { padding: 10px var(--inset) 12px var(--lead-x); }
-.m-expand > .icon { position: absolute; right: var(--p); top: var(--p); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--muted); }
-.m-expand > .icon svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; transition: transform .35s var(--spring); }
-.m-expand.open > .icon svg { transform: rotate(180deg); }
-.m-expand > .more { padding: 0; border-top: 1px solid var(--hair); margin-left: var(--lead-x); animation: rise .4s var(--spring) both; }
-.m-expand > .more .m-row { margin-left: calc(-1 * var(--lead-x)); }
 /* Widget: the sign-in's hero card. */
 .m-widget { position: relative; background: var(--surface); border-radius: var(--r-in); padding: 14px var(--inset) 16px; min-width: 0; }
 
@@ -285,12 +271,14 @@ a { color: inherit; }
 .step { display: inline-flex; align-items: center; gap: var(--p); flex: none; padding-left: 4px; }
 .step .t-note { white-space: nowrap; }
 
-/* Opened views arrive with the bar: the head, then each row a beat after the one above. */
+/* Opened views arrive with the bar: the head, then each row a beat after the one above.
+   While a tile grows into a section (--after), its cards wait for it. */
 @keyframes arrive { from { opacity: 0; transform: translateY(6px) scale(.97); filter: blur(4px); } }
 .inner .m-head, .inner .m-body > * { animation: arrive .46s var(--spring) both; }
-.inner .m-body > :nth-child(1) { animation-delay: .04s; } .inner .m-body > :nth-child(2) { animation-delay: .08s; }
-.inner .m-body > :nth-child(3) { animation-delay: .12s; } .inner .m-body > :nth-child(4) { animation-delay: .16s; }
-.inner .m-body > :nth-child(5) { animation-delay: .2s; } .inner .m-body > :nth-child(n + 6) { animation-delay: .24s; }
+.inner .m-body > :nth-child(1) { animation-delay: calc(var(--after, 0s) + .04s); } .inner .m-body > :nth-child(2) { animation-delay: calc(var(--after, 0s) + .08s); }
+.inner .m-body > :nth-child(3) { animation-delay: calc(var(--after, 0s) + .12s); } .inner .m-body > :nth-child(4) { animation-delay: calc(var(--after, 0s) + .16s); }
+.inner .m-body > :nth-child(5) { animation-delay: calc(var(--after, 0s) + .2s); } .inner .m-body > :nth-child(n + 6) { animation-delay: calc(var(--after, 0s) + .24s); }
+.island.morph { --after: .3s; }
 .inner .m-body > .m-grid { animation: none; }
 .inner.leave .m-head, .inner.leave .m-body > *, .inner.leave .m-cell { animation: none; }
 
@@ -354,15 +342,36 @@ a { color: inherit; }
 .compact .m-tile .chart .w-bars { height: 22px; margin-bottom: 2px; }
 .compact .m-tile .chart .w-spark { height: 24px; }
 .compact .m-tile .under { margin-top: 3px; }
-.m-tile .val .short, .compact .m-tile .val:has(.short) .long { display: none; }
-.compact .m-tile .val .short { display: inline; }
-/* Under the grid: what stops when its data stops, and More's details. */
+/* Small tiles (a phone) say the short form of a value: View, Sync, 14. */
+.m-tile .val .short, .snug .m-tile .val:has(.short) .long { display: none; }
+.snug .m-tile .val .short { display: inline; }
+/* A small doorway keeps its light and arrow in the corner, its name as the label. */
+.snug .m-tile.door.s .top { position: absolute; top: 10px; right: 10px; min-height: 0; }
+/* Under the grid: what stops when its data stops. */
 .m-impact { padding: 10px var(--inset) 11px; border-radius: var(--r-in); background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
 .m-impact b { font-weight: 400; color: var(--err); }
-.m-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--p); padding-top: 4px; }
+/* A doorway: a tile that opens a section. An arrow after its light; on narrow tiles the
+   icon makes room for the section's name. */
+.m-tile .chev { width: 12px; height: 20px; flex: none; display: grid; place-items: center; margin-left: auto; color: var(--faint); transition: transform .25s var(--spring), color .15s; }
+.m-tile .m-dot + .chev { margin-left: 0; }
+.m-tile .chev svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.m-tile.door:hover .chev { color: var(--muted); transform: translateX(2px); }
+/* A square doorway has no room for an icon beside its name: the name is its head, as on
+   a canvas widget; wide doorways keep the icon. */
+.m-tile.door.s .ic { display: none; }
+.compact .m-tile.door .chev { width: 10px; height: 10px; }
+
+/* A section: the tile tapped grows into the island's body (Island.jsx), a grey card that
+   springs from the tile's place to fill it and then gives way to the section's cards. */
+.inner:not(.leave) { z-index: 2; }
+.m-ghost { position: absolute; z-index: 3; border-radius: var(--r-in); background: var(--surface); pointer-events: none; transition: left .5s var(--spring), top .5s var(--spring), width .5s var(--spring), height .5s var(--spring), opacity .36s var(--ease); }
+.m-ghost.grow { left: var(--p); top: calc(var(--h) + 2 * var(--p)); width: calc(100% - 2 * var(--p)); height: calc(100% - var(--h) - 3 * var(--p)); }
+.m-ghost.out { opacity: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .inner .m-head, .inner .m-body > *, .m-cell { animation: none; }
   .m-track, .island { transition: none; }
+  .m-ghost { display: none; }
 }
 
 /* The sign-in: its own narrower card in the middle, built from the same masters. */
@@ -467,6 +476,39 @@ button.m-port:hover { transform: scale(1.35); background: var(--ink); }
 .w-use { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; height: 32px; border-top: 1px solid var(--hair); }
 .blk .w-use .t-text { margin: 0; }
 .w-use > .t-note { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--gap); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+/* Panel (Widgets.jsx): a widget opened up, for the island's sections. The canvas widget's
+   header row, figures, use rows and charts, on a grey card --p in from the island's edge. */
+.m-panel { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 12px 16px 12px; background: var(--surface); border-radius: var(--r-in); }
+.m-panel.err { background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
+.m-panel.err > .w-hd > .t-note { color: var(--err); }
+.m-panel > .w-hd > .end { margin-left: auto; flex: none; white-space: nowrap; }
+.m-panel > .w-hd > .t-note:not(.end) { flex: 0 1 auto; }
+.m-panel > .w-fig { margin-top: 10px; white-space: normal; flex-wrap: wrap; row-gap: 0; }
+.m-panel > .w-bars { margin-bottom: 4px; }
+.m-panel .w-chip.plain { background: var(--raised); }
+.m-panel .m-inline { background: var(--raised); }
+.m-panel .m-inline:hover { background: color-mix(in srgb, var(--raised) 85%, var(--ink)); }
+.w-text { margin-top: 6px; }
+.w-hd + .w-text { margin-top: 8px; }
+.m-panel .records { margin-top: 8px; }
+/* Lines: use rows with room for a note under the title. */
+.w-lines { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+.w-line { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 40px; padding: 8px 0; border-top: 1px solid var(--hair); }
+.w-line > .m-dot { align-self: start; margin-top: 7px; }
+.w-line > .m-swatch { align-self: start; margin-top: 10px; width: 10px; }
+.w-line > .m-swatch.tie { width: 5px; height: 14px; margin-top: 4px; justify-self: center; }
+.w-line > .t { display: grid; min-width: 0; }
+.w-line > .t > .t-note { overflow-wrap: anywhere; }
+.w-line > .end { align-self: start; display: inline-flex; align-items: center; min-height: var(--text-lh); white-space: nowrap; }
+.w-line > .end:has(button) { margin: -3px 0; }
+.w-line a, .w-go { color: inherit; text-decoration: none; }
+.w-line a:hover, .w-go:hover { text-decoration: underline; }
+.w-go { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.w-empty { padding: 10px 0 2px; border-top: 1px solid var(--hair); }
+/* Figs: a strip of figures, each over its note. */
+.w-figs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 16px; margin: 10px 0 4px; }
+.w-figs > div { display: grid; min-width: 0; }
+
 /* Impact: what stops when a system stops. */
 .w-impact { margin: 10px 0 4px; padding: 10px 12px; border-radius: var(--r-row); background: color-mix(in srgb, var(--err) 9%, var(--surface)); }
 .w-impact b { font-weight: 400; color: var(--err); }

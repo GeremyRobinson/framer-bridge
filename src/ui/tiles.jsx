@@ -13,6 +13,7 @@
 
 import { Children, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dot } from "./masters.jsx";
+import { I } from "./icons.jsx";
 
 const cx = (...c) => c.filter(Boolean).join(" ");
 const GAP = 6, PAD = 6, MARGIN = 10, MAX_T = 100, MIN_T = 60;
@@ -22,7 +23,7 @@ export function tileSize(W = innerWidth, H = innerHeight) {
   const t = Math.max(MIN_T, Math.min(MAX_T, Math.floor((W - 2 * MARGIN - 2 * PAD - 3 * GAP) / 4)));
   // Room under the island's top, head and page dots for two rows; else one.
   const rows = H - 16 - 52 - 22 - 48 >= 2 * (t + GAP) ? 2 : 1;
-  return { t, gw: 4 * t + 3 * GAP + 2 * PAD, rows, compact: t < 84 };
+  return { t, gw: 4 * t + 3 * GAP + 2 * PAD, rows, compact: t < 84, snug: t < 96 };
 }
 export const TileSize = createContext(tileSize(1280, 800));
 export function useTileSize() {
@@ -49,17 +50,23 @@ export function useNow(ms = 1000) {
  * name: headText). value + label: the bottom. figure: the value at 32px (wide tiles).
  * short: a shorter value for small tiles (a narrow phone). chart: beside the value (Bars, Spark); under: below it (Meter). size: "w2" | "big".
  * tone: "ink" (the one thing a view is for), "err", "run". k: a kind for its colour.
- * muted: its icon in grey (More). pin: keeps the first page's last spot when the
- * view has more than one page (More, so the details are always one tap away). href opens a page elsewhere; onClick does it here. name: its accessible name.
+ * muted: its icon in grey. pin: keeps the first page's last spot when the view has more
+ * than one page. href opens a page elsewhere; onClick does it here. name: its accessible name.
+ * door: a doorway into a section. Its head is the section's name, with an arrow at the
+ * end; its value and label sum up what's inside. On small tiles (a phone) the head gives
+ * way, the label says the section's name instead, and the value its short form.
  */
-export function Tile({ pin, muted, icon, dot, head, headText, value, short, label, figure, chart, under, size, tone, k, href, onClick, name, expanded, disabled }) {
+export function Tile({ pin, muted, icon, dot, head, headText, value, short, label, figure, chart, under, size, tone, k, href, onClick, name, expanded, disabled, door }) {
+  const { snug } = useContext(TileSize);
+  if (door && snug && size !== "w2") { label = head; head = null; }
   const body = (
     <>
-      {(icon || head || dot != null) && (
+      {(icon || head || dot != null || door) && (
         <span className="top">
           {icon && <span className="ic">{icon}</span>}
           {head && <span className={cx("hd", headText ? "t-text" : "t-note")}>{head}</span>}
           {dot != null && <Dot st={dot} />}
+          {door && <span className="chev" aria-hidden="true">{I.next}</span>}
         </span>
       )}
       <span className="foot">
@@ -78,7 +85,7 @@ export function Tile({ pin, muted, icon, dot, head, headText, value, short, labe
       {under && <span className="under">{under}</span>}
     </>
   );
-  const cls = cx("m-tile", size || "s", tone, k && `c-${k}`, muted && "muted", (head || chart) && "wide-face");
+  const cls = cx("m-tile", size || "s", tone, k && `c-${k}`, muted && "muted", (head || chart) && "wide-face", door && "door");
   const title = typeof name === "string" ? name : undefined;
   if (href) return <a className={cls} href={href} target="_blank" rel="noopener noreferrer" aria-label={name} title={title}>{body}</a>;
   return <button type="button" className={cls} onClick={onClick} aria-label={name} title={title} aria-expanded={expanded} disabled={disabled}>{body}</button>;
@@ -132,14 +139,20 @@ const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
  * sideways, scroll sideways on a trackpad, press ← → while the island has focus, or tap
  * the dots.
  */
-export function Grid({ children, label = "Widgets" }) {
-  const { t, rows, compact } = useContext(TileSize);
+/** keep -> the page a view's grid was on, so coming back from a section lands there. */
+const kept = new Map();
+/** A fresh view starts on its first page. */
+export const forgetPages = () => kept.clear();
+
+export function Grid({ children, label = "Widgets", keep }) {
+  const { t, rows, compact, snug } = useContext(TileSize);
   const tiles = Children.toArray(children).filter(isValidElement);
   const sizes = tiles.map((x) => span(x.props.size));
   const pin = tiles.findIndex((x) => x.props.pin);
   const sig = sizes.map((s) => s.join("")).join(",") + pin;
   const pages = useMemo(() => pack(sizes, rows, pin), [sig, rows]);
-  const [page, setPage_] = useState(0);
+  const [page, setPage_] = useState(() => (keep && kept.get(keep)) || 0);
+  useEffect(() => { if (keep) kept.set(keep, page); });
   const cur = Math.min(page, pages.length - 1);
   const root = useRef(null), vp = useRef(null), track = useRef(null);
   const gridW = 4 * t + 3 * GAP;
@@ -266,7 +279,7 @@ export function Grid({ children, label = "Widgets" }) {
 
   let n = 0;
   return (
-    <div className={cx("m-grid", compact && "compact")} ref={root} role="group" aria-label={label} style={{ "--t": `${t}px` }}>
+    <div className={cx("m-grid", compact && "compact", snug && "snug")} ref={root} role="group" aria-label={label} style={{ "--t": `${t}px` }}>
       <div className="m-pages" ref={vp} style={{ height: Math.max(pageH(pages[cur]), hold) }} onScroll={(e) => { e.currentTarget.scrollLeft = 0; }}>
         <div className="m-track" ref={track} style={{ gap: 2 * PAD }}>
           {pages.map((p, pi) => (

@@ -2,6 +2,9 @@
 // fit the new view while the old one blurs out and the new one blurs in. It refits
 // whenever its content changes size (a tab, a widget opening), so views never measure.
 // Its corner never changes, only its size: see the geometry in masters.jsx.
+// Opening a section grows the tile that was tapped into the island's body (morph): a
+// grey card leaves the tile's place and springs to fill the body as the island springs
+// to the section's size, then gives way to the section's cards arriving one by one.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -15,7 +18,11 @@ let layerId = 0;
  * pill (as wide as its content, up to maxWidth), or a number. center: sit in the middle
  * of the window (the sign-in).
  */
-export function Island({ viewKey, width, children, center }) {
+const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let ghostId = 0;
+
+export function Island({ viewKey, width, children, center, morph }) {
+  const [ghost, setGhost] = useState(null);
   const [layers, setLayers] = useState(() => [{ id: ++layerId, key: viewKey, node: null, state: "in" }]);
   const [size, setSize] = useState({ w: 320, h: 52 });
   const cur = useRef(null);
@@ -34,7 +41,15 @@ export function Island({ viewKey, width, children, center }) {
       ...ls.filter((l) => l.state !== "out" && l.key !== viewKey).map((l) => ({ ...l, state: "out", node: l.key === key ? shown.current : l.node, width: l.key === key ? shownWidth.current : l.width })),
       { id: ++layerId, key: viewKey, node: null, state: "enter" },
     ]);
+    if (morph?.key === viewKey && !reduce()) setGhost({ id: ++ghostId, rect: morph.rect, phase: 0 });
   }
+  useEffect(() => {
+    if (!ghost || ghost.phase) return;
+    const id = ghost.id, to = (phase) => setGhost((g) => (g?.id === id ? (phase ? { ...g, phase } : null) : g));
+    requestAnimationFrame(() => requestAnimationFrame(() => to(1)));
+    const ts = [setTimeout(() => to(2), 360), setTimeout(() => to(0), 1200)];
+    return () => ts.forEach(clearTimeout);
+  }, [ghost?.id]);
   useEffect(() => { shown.current = children; shownWidth.current = width; });
   useEffect(() => {
     // The timers belong to the change of view, so the bar refreshing its content
@@ -62,10 +77,11 @@ export function Island({ viewKey, width, children, center }) {
   }, [layers, width]);
 
   const open = width !== "fit";
+  const ghostStyle = ghost && (ghost.phase ? undefined : { left: ghost.rect.x, top: ghost.rect.y, width: ghost.rect.w, height: ghost.rect.h });
   return (
     // It clips what it shows, and never scrolls: focusing something below its edge while
     // it springs open would otherwise slide the view up under the head.
-    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}
+    <div className={`island${open ? " open" : ""}${center ? " center" : ""}${ghost ? " morph" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}
       onScroll={(e) => { const el = e.currentTarget; if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }}>
       {layers.map((l) => {
         const isCur = l.state !== "out";
@@ -78,6 +94,8 @@ export function Island({ viewKey, width, children, center }) {
           </div>
         );
       })}
+      {/* Above the view that leaves, under the one that arrives (styles.css). */}
+      {ghost && <div key={ghost.id} className={`m-ghost${ghost.phase ? " grow" : ""}${ghost.phase === 2 ? " out" : ""}`} style={ghostStyle} aria-hidden="true" />}
     </div>
   );
 }

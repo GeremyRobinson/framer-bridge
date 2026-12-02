@@ -112,6 +112,7 @@ export async function checkDomain(p, d) {
     name: isRoot(d) ? "@" : d.slice(0, -rootDomain(d).length - 1),
     records: wantedRecords(p, d, config),
     now: cname.length ? `CNAME ${cname[0]}` : a.length ? `A ${a.join(", ")}` : "no records",
+    at: new Date().toISOString(),
   };
 }
 
@@ -149,4 +150,46 @@ export function domainError(err) {
   if (err.status === 403 || err.status === 401) return "Vercel refused the token. Check it on Vercel, or forget it and paste a new one.";
   if (err.code === "domain_already_in_use") return "That domain is already used by another Vercel project.";
   return err.message;
+}
+
+// ------------------------------------------------------------------ a Vercel project, with a token
+// Only what the island's sections show: deploys (and redeploying the latest), the
+// project's domains, and its environment variables' names and targets, never their values.
+
+/** The Vercel project that deploys a GitHub repository: { id, name } or null. */
+export async function vercelProjectFor(full) {
+  const r = await vercelApi("/v9/projects?limit=100");
+  const want = full.toLowerCase();
+  const of = (p) => { const l = p.link; return l?.type === "github" && (l.repo?.includes("/") ? l.repo : `${l.org}/${l.repo}`).toLowerCase(); };
+  const p = (r.projects || []).find((x) => of(x) === want) || (r.projects || []).find((x) => x.name === full.split("/")[1].toLowerCase());
+  return p ? { id: p.id, name: p.name } : null;
+}
+
+/** A project's latest deploys: [{ uid, url, st, words, at, target, sha, message }]. */
+export async function vercelDeploys(project) {
+  const r = await vercelApi(`/v6/deployments?projectId=${encodeURIComponent(project.id)}&limit=10`);
+  return (r.deployments || []).map((d) => {
+    const s = d.readyState || d.state;
+    return {
+      uid: d.uid, url: d.url ? `https://${d.url}` : "", at: new Date(d.created || d.createdAt).toISOString(), target: d.target || "preview",
+      st: s === "READY" ? "ok" : s === "ERROR" ? "err" : s === "CANCELED" ? "" : "busy",
+      words: { READY: "Ready", ERROR: "Failed", CANCELED: "Cancelled", BUILDING: "Building", QUEUED: "Queued", INITIALIZING: "Starting" }[s] || "Deploying",
+      sha: d.meta?.githubCommitSha?.slice(0, 7) || "", message: (d.meta?.githubCommitMessage || "").split("\n")[0],
+    };
+  });
+}
+
+/** Deploy the same source as an earlier deploy again, to production. */
+export const vercelRedeploy = (project, uid) => vercelApi("/v13/deployments", { method: "POST", body: { name: project.name, deploymentId: uid, target: "production" } });
+
+/** A project's domains: [{ name, verified }]. */
+export async function vercelDomains(project) {
+  const r = await vercelApi(`/v9/projects/${encodeURIComponent(project.id)}/domains?limit=50`);
+  return (r.domains || []).map((d) => ({ name: d.name, verified: d.verified !== false, redirect: d.redirect || "" }));
+}
+
+/** A project's environment variables, by name and where they apply. Values never leave Vercel. */
+export async function vercelEnvNames(project) {
+  const r = await vercelApi(`/v9/projects/${encodeURIComponent(project.id)}/env`);
+  return (r.envs || []).map((e) => ({ key: e.key, target: [].concat(e.target || []) }));
 }

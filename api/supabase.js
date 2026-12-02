@@ -4,6 +4,10 @@
 //   GET /api/supabase?op=projects            your projects and their status
 //   GET /api/supabase?op=health&ref=…        whether each part of a project answers
 //   GET /api/supabase?op=usage&ref=…         what a project is used for, in numbers
+//   GET /api/supabase?op=tables&ref=…        its tables: name, estimated rows, size
+//   GET /api/supabase?op=jobs&ref=…          its scheduled (pg_cron) jobs and their last runs
+//   GET /api/supabase?op=functions&ref=…     its database functions and edge functions, by name
+//   GET /api/supabase?op=storage&ref=…       its storage buckets, public or private
 // Every query below is fixed here and read-only; nothing from the request reaches SQL.
 
 const API = "https://api.supabase.com/v1";
@@ -29,6 +33,27 @@ const JOBS = `select json_build_object(
   'ran', (select count(*) from cron.job_run_details where start_time > now() - interval '24 hours'),
   'ok', (select count(*) from cron.job_run_details where start_time > now() - interval '24 hours' and status = 'succeeded')
 ) as j`;
+
+// Lists come back as one JSON array, so each read is a single value like the ones above.
+const TABLES = `select coalesce(json_agg(t), '[]') as t from (
+  select c.relname as name, c.reltuples::bigint as rows, pg_total_relation_size(c.oid) as bytes
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r'
+  order by bytes desc limit 50
+) as t`;
+const HAS_CRON = `select to_regclass('cron.job') is not null as has`;
+const JOB_LIST = `select coalesce(json_agg(t), '[]') as t from (
+  select j.jobid, j.jobname as name, j.schedule, j.active,
+    (select json_build_object('status', d.status, 'at', d.start_time) from cron.job_run_details d where d.jobid = j.jobid order by d.start_time desc limit 1) as last,
+    (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '24 hours') as ran,
+    (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '24 hours' and d.status <> 'succeeded') as failed
+  from cron.job j order by j.jobname nulls last, j.jobid
+) as t`;
+const FUNCTIONS = `select coalesce(json_agg(name), '[]') as f from (
+  select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.prokind = 'f' order by 1 limit 100
+) as t`;
+const STORAGE = `select coalesce(json_agg(t), '[]') as s from (select name, public from storage.buckets order by name) as t`;
 
 function cors(request) {
   const origin = request.headers.get("origin");
@@ -79,6 +104,17 @@ export async function GET(request) {
       const jobs = usage?.cron ? await sql(token, ref, JOBS).catch(() => null) : null;
       return reply(request, { ...usage, jobs, edge: (fns || []).length });
     }
+    if (op === "tables") return reply(request, (await sql(token, ref, TABLES)) || []);
+    if (op === "jobs") {
+      // Without pg_cron there are no jobs, and asking for them would fail.
+      const has = await sql(token, ref, HAS_CRON);
+      return reply(request, has ? (await sql(token, ref, JOB_LIST)) || [] : []);
+    }
+    if (op === "functions") {
+      const [db, edge] = await Promise.all([sql(token, ref, FUNCTIONS), call(token, `/projects/${ref}/functions`).catch(() => [])]);
+      return reply(request, { db: db || [], edge: (edge || []).map((f) => ({ name: f.name || f.slug, status: f.status, updated: f.updated_at })) });
+    }
+    if (op === "storage") return reply(request, (await sql(token, ref, STORAGE)) || []);
     return reply(request, { message: "Unknown request." }, 400);
   } catch (err) {
     return reply(request, { message: err.status === 401 ? "Supabase didn't accept that token." : err.message }, err.status === 401 ? 401 : 502);

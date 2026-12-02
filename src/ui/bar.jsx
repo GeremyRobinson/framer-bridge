@@ -81,7 +81,7 @@ export function Pill({ g, ui, nav, phone }) {
   const [step, setStep] = useState(0);
   const stop = (f) => (e) => { e.stopPropagation(); f(); };
   const account = (
-    <Round label="Account" onClick={stop(() => nav.to("account"))}>
+    <Round label="Account" onClick={stop(() => nav.homeSection("connections"))}>
       {S.me?.avatar_url ? <img src={S.me.avatar_url} alt="" style={{ width: 40, height: 40, borderRadius: "50%", filter: "grayscale(1)" }} /> : <span className="t-note">{S.me?.login?.[0]?.toUpperCase()}</span>}
     </Round>
   );

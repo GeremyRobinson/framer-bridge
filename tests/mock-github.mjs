@@ -36,6 +36,14 @@ export function createMock() {
     full: `tester/${name}`, private: !!o.private, default_branch: "main", files: o.files || { "README.md": "# " + name + "\n".repeat(80) },
     workflows: o.workflows || {}, secrets: new Set(o.secrets || []), pages: o.pages || null, deployments: o.deployments || [], statuses: o.statuses || [],
     commits: [], created_at: iso(o.age || 1000), branches: ["main", ...(o.branches || [])], homepage: o.homepage || "",
+    // What the island's sections read: the history, open pull requests and issues, people.
+    history: o.history || [
+      { sha: "a1b2c3d4e5", message: "Update copy on the about page\n\nLonger body", login: "tester", minAgo: 120 },
+      { sha: "f6e5d4c3b2", message: "Fix the footer on phones", login: "mika", minAgo: 60 * 26 },
+      { sha: "0a9b8c7d6e", message: "First version", login: "tester", minAgo: 60 * 24 * 9 },
+    ],
+    pulls: o.pulls || [], issues: o.issues || [],
+    people: o.people || [{ login: "tester", role_name: "admin" }], invites: o.invites || [], admin: o.admin !== false,
   });
   const runsOf = (...rs) => ({ state: "active", runs: rs.map((r) => r.run), jobs: Object.fromEntries(rs.map((r) => [r.run.id, r.jobs])) });
   const repos = new Map([
@@ -43,6 +51,12 @@ export function createMock() {
       files: { ".site.json": site("https://issei-en.framer.website", { domain: "issei-en.com" }), ".links.json": JSON.stringify({ pull: [{ repo: "tester/cms-content", branch: "main", path: "posts", into: "content" }], push: [] }), "README.md": "x".repeat(100) },
       workflows: { "sync.yml": runsOf(run("schedule", 30, "quiet"), run("schedule", 45, "shipped"), run("schedule", 60, "quiet")), "pull.yml": runsOf(run("push", 50, "shipped")) },
       pages: { status: "built", html_url: "https://issei-en.com/" }, deployments: [{ created_at: iso(45) }], age: 100,
+      pulls: [{ number: 12, title: "New journal layout", user: { login: "mika" }, created_at: iso(60 * 30), html_url: "https://github.com/tester/issei-en/pull/12", draft: false },
+        { number: 14, title: "Try a darker footer", user: { login: "tester" }, created_at: iso(60 * 5), html_url: "https://github.com/tester/issei-en/pull/14", draft: true }],
+      issues: [{ number: 9, title: "Contact form doesn't send", user: { login: "mika" }, created_at: iso(60 * 50), html_url: "https://github.com/tester/issei-en/issues/9", comments: 2 },
+        { number: 14, title: "Try a darker footer", user: { login: "tester" }, created_at: iso(60 * 5), html_url: "https://github.com/tester/issei-en/pull/14", pull_request: {} }],
+      people: [{ login: "tester", role_name: "admin" }, { login: "mika", role_name: "write" }],
+      invites: [{ id: 77, invitee: { login: "sanna" }, created_at: iso(60 * 20), permissions: "write" }],
     })],
     ["tester/sahko", repo("sahko", {
       private: true,
@@ -62,6 +76,7 @@ export function createMock() {
     ["tester/othello", repo("othello", {
       private: true, age: 600, homepage: "https://othello.vercel.app",
       files: { "package.json": JSON.stringify({ name: "othello", version: "0.26.1", dependencies: { "@supabase/supabase-js": "^2" } }), "supabase/migrations/0001_init.sql": "create table docs ();", "index.html": "<html></html>" },
+      workflows: { "ci.yml": runsOf(run("push", 90, "export-failed"), run("push", 60 * 5, "shipped")) },
       deployments: [
         { id: 901, environment: "Production", created_at: iso(60 * 30), sha: "66c9068aaaa", state: "success", url: "https://othello-abc.vercel.app" },
         { id: 900, environment: "Production", created_at: iso(60 * 50), sha: "e4a43c3bbbb", state: "success", url: "https://othello-def.vercel.app" },
@@ -78,7 +93,8 @@ export function createMock() {
       ],
     })],
     // Notes for yourself: no hosting at all.
-    ["tester/notes", repo("notes", { files: { "README.md": "# notes" }, age: 800 })],
+    // Someone else's notes you can push to, but aren't an admin of.
+    ["tester/notes", repo("notes", { files: { "README.md": "# notes" }, age: 800, admin: false })],
   ]);
   // Vercel, for a browser that has saved a Vercel token: the account's projects.
   const vercel = {
@@ -88,18 +104,28 @@ export function createMock() {
       { id: "prj_sahko", name: "sahko", framework: null, link: { type: "github", org: "tester", repo: "sahko", repoOwnerId: 7 } },
       { id: "prj_scratch", name: "scratch", framework: "vite" },
     ],
+    // What a project's sections read with a token: its deploys, domains and variables.
+    deployments: {
+      prj_margin: [
+        { uid: "dpl_new", url: "margin-git-main.vercel.app", readyState: "READY", target: "production", created: Date.now() - 5 * 3600e3, meta: { githubCommitSha: "9f1e2d3aaaa", githubCommitMessage: "Faster search" } },
+        { uid: "dpl_pre", url: "margin-git-try.vercel.app", readyState: "ERROR", target: null, created: Date.now() - 9 * 3600e3, meta: { githubCommitSha: "5d5d5d5aaaa", githubCommitMessage: "Try a new grid" } },
+      ],
+    },
+    domains: { prj_margin: [{ name: "margin.app", verified: true }, { name: "www.margin.app", verified: true, redirect: "margin.app" }] },
+    env: { prj_margin: [{ key: "DATABASE_URL", target: ["production", "preview"], value: "never-shown" }, { key: "NEXT_PUBLIC_SITE", target: ["production"], value: "never-shown" }] },
   };
   const reports = {
-    "https://issei-en.com/": { pages: Array(14).fill("/"), files: 212, mode: "static", exportedAt: iso(45), publish: { publishedAt: iso(120), build: "b4f21c", cmsCollections: 2 } },
+    "https://issei-en.com/": { pages: ["index.html", "about/index.html", "journal/index.html", "journal/spring/index.html", "contact.html", ...Array.from({ length: 9 }, (_, i) => `work/${i + 1}/index.html`)], files: 212, mode: "static", exportedAt: iso(45), publish: { publishedAt: iso(120), build: "b4f21c", cmsCollections: 2 } },
     "https://sahko.vercel.app/": { pages: Array(6).fill("/"), files: 88, mode: "static", exportedAt: iso(60), publish: { publishedAt: iso(1500), build: "a90e3d", cmsCollections: 0 } },
     "https://tester.github.io/studio/": { pages: Array(9).fill("/"), files: 140, mode: "static", exportedAt: iso(300), publish: { publishedAt: iso(12), build: "7c11b0", cmsCollections: 1 } },
   };
-  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [], vercel: [] };
+  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [], vercel: [], reruns: [], invites: [], cancelled: [], redeploys: [] };
+  const WF_NAMES = { "sync.yml": "Sync", "pull.yml": "Copy linked folders", "ci.yml": "CI", "notify.yml": "Tell linked repositories" };
   const trees = new Map();
 
   const json = (status, body) => ({ status, contentType: "application/json", body: body === undefined ? "" : JSON.stringify(body) });
   const notFound = () => json(404, { message: "Not Found" });
-  const repoJson = (r) => ({ id: r.full, full_name: r.full, name: r.full.split("/")[1], private: r.private, default_branch: r.default_branch, permissions: { push: true }, created_at: r.created_at, pushed_at: r.created_at, homepage: r.homepage });
+  const repoJson = (r) => ({ id: r.full, full_name: r.full, name: r.full.split("/")[1], private: r.private, default_branch: r.default_branch, permissions: { push: true, admin: r.admin }, created_at: r.created_at, pushed_at: r.created_at, homepage: r.homepage });
   function applyCommit(r, files, message) {
     for (const [path, content] of Object.entries(files)) { if (content === null) delete r.files[path]; else r.files[path] = content; }
     r.commits.push({ message, files: Object.keys(files) });
@@ -155,6 +181,12 @@ export function createMock() {
       if (sub.startsWith("/runs")) return json(200, { workflow_runs: wf.runs });
       return json(200, { state: wf.state });
     }
+    // Every workflow's runs, newest first, and running one again.
+    if (rest === "/actions/runs") {
+      const all = Object.entries(r.workflows).flatMap(([f, w]) => w.runs.map((x) => ({ ...x, name: WF_NAMES[f] || f, display_title: x.event === "push" ? "Update copy on the about page" : WF_NAMES[f] || f, head_branch: "main" })));
+      return json(200, { workflow_runs: all.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) });
+    }
+    if ((x = rest.match(/^\/actions\/runs\/(\d+)\/rerun$/)) && method === "POST") { log.reruns.push({ repo: r.full, id: +x[1] }); return json(201, {}); }
     if ((x = rest.match(/^\/actions\/runs\/(\d+)\/jobs$/))) {
       for (const w of Object.values(r.workflows)) if (w.jobs[x[1]]) return json(200, { jobs: w.jobs[x[1]] });
       return json(200, { jobs: [] });
@@ -179,6 +211,24 @@ export function createMock() {
       return json(200, r.deployments.filter((d) => !env || (d.environment || "github-pages") === env).map((d, i) => ({ id: d.id || 100 + i, sha: d.sha || "abc1234", created_at: d.created_at, environment: d.environment || "github-pages" })));
     }
     if (rest.startsWith("/commits/main/statuses")) return json(200, r.statuses);
+    if (rest === "/commits" && u.searchParams.get("per_page") === "10") {
+      return json(200, r.history.map((c) => ({ sha: c.sha, html_url: `https://github.com/${r.full}/commit/${c.sha}`, author: { login: c.login }, commit: { message: c.message, author: { name: c.login, date: iso(c.minAgo) }, committer: { date: iso(c.minAgo) } } })));
+    }
+    if (rest === "/pulls") return json(200, r.pulls);
+    if (rest === "/issues") return json(200, r.issues);
+    // People: only an admin can see them, or invite.
+    if (rest === "/collaborators") return r.admin ? json(200, r.people.map((p) => ({ login: p.login, role_name: p.role_name, html_url: `https://github.com/${p.login}` }))) : json(403, { message: "Must have admin rights to Repository." });
+    if (rest === "/invitations") return r.admin ? json(200, r.invites) : json(403, { message: "Must have admin rights to Repository." });
+    if ((x = rest.match(/^\/collaborators\/([^/]+)$/)) && method === "PUT") {
+      if (!r.admin) return json(403, { message: "Must have admin rights to Repository." });
+      const login = decodeURIComponent(x[1]);
+      if (login === "nobody-here") return notFound();
+      if (r.people.some((p) => p.login === login)) return json(204);
+      const inv = { id: seq++, invitee: { login }, created_at: iso(0), permissions: body.permission === "push" ? "write" : body.permission };
+      r.invites.push(inv); log.invites.push({ repo: r.full, login, permission: body.permission });
+      return json(201, inv);
+    }
+    if ((x = rest.match(/^\/invitations\/(\d+)$/)) && method === "DELETE") { r.invites = r.invites.filter((i) => String(i.id) !== x[1]); log.cancelled.push({ repo: r.full, id: +x[1] }); return json(204); }
     if (rest.startsWith("/commits")) return json(200, [{ html_url: "https://github.com/c/1", commit: { committer: { date: iso(50) } } }]);
     if ((x = rest.match(/^\/git\/ref\/heads\/(.+)$/))) return json(200, { object: { sha: `head-${r.commits.length}` } });
     if ((x = rest.match(/^\/git\/commits\/(.+)$/)) && method === "GET") return json(200, { sha: x[1], tree: { sha: "tree-" + x[1] } });
@@ -231,6 +281,10 @@ export function createMock() {
       if (supa.down) return reply(502, { message: "Supabase didn't answer" });
       if (op === "health") return reply(200, { status: p.status, name: p.name, region: p.region, services: ["db", "auth", "realtime", "rest", "storage"].map((name) => ({ name, healthy: true, status: "ACTIVE_HEALTHY" })) });
       if (op === "usage") return reply(200, p.usage);
+      if (op === "tables") return reply(200, p.tables || []);
+      if (op === "jobs") return reply(200, p.jobs || []);
+      if (op === "functions") return reply(200, p.functions || { db: [], edge: [] });
+      if (op === "storage") return reply(200, p.storage || []);
       return reply(400, { message: "Unknown request." });
     });
     // Vercel's API: who you are and your projects; anything else isn't there.
@@ -238,13 +292,21 @@ export function createMock() {
       const u = new URL(route.request().url());
       const reply = (status, body) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
       log.vercel.push(u.pathname);
+      let m;
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE" } });
       if (route.request().headers().authorization !== `Bearer ${vercel.token}`) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
       if (u.pathname === "/v2/user") return reply(200, { user: { username: "tester", defaultTeamId: null } });
       if (u.pathname === "/v9/projects") return reply(200, { projects: vercel.projects, pagination: { count: vercel.projects.length } });
       // A domain's records on Vercel, and a project's domains (none added there yet).
       if (/^\/v6\/domains\/[^/]+\/config$/.test(u.pathname)) return reply(200, { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ["76.76.21.21"] }], recommendedCNAME: [{ rank: 1, value: "cname.vercel-dns.com." }] });
-      if (/^\/v9\/projects\/[^/]+\/domains$/.test(u.pathname)) return reply(200, { domains: [] });
+      if (u.pathname === "/v6/deployments") return reply(200, { deployments: vercel.deployments[u.searchParams.get("projectId")] || [] });
+      if (u.pathname === "/v13/deployments" && route.request().method() === "POST") {
+        const b = JSON.parse(route.request().postData() || "{}");
+        log.redeploys.push(b);
+        return reply(200, { id: "dpl_again", url: "margin-again.vercel.app", readyState: "QUEUED" });
+      }
+      if ((m = u.pathname.match(/^\/v9\/projects\/([^/]+)\/env$/))) return reply(200, { envs: (vercel.env[m[1]] || []).map(({ value, ...e }) => ({ ...e, type: "encrypted", value: "enc:x" })) });
+      if ((m = u.pathname.match(/^\/v9\/projects\/([^/]+)\/domains$/))) return reply(200, { domains: vercel.domains[m[1]] || [] });
       return reply(404, { error: { code: "not_found", message: "Not found" } });
     });
     // Nothing else leaves the test (Supabase, fonts).
@@ -255,7 +317,14 @@ export function createMock() {
     down: false,
     projects: [
       { ref: "pjfutoiztuslvqartxnb", name: "Othello", region: "us-west-2", status: "ACTIVE_HEALTHY", created: iso(9000),
-        usage: { users: 456, anon: 453, active7: 22, new7: 21, daily: [324, 380, 424, 425, 425, 429, 440, 440, 441, 441, 441, 456, 456, 456], providers: ["email"], dbBytes: 14948019, tables: 2, functions: 10, realtime: 1, buckets: 0, cron: true, jobs: { jobs: 2, ran: 312, ok: 312 }, edge: 0 } },
+        usage: { users: 456, anon: 453, active7: 22, new7: 21, daily: [324, 380, 424, 425, 425, 429, 440, 440, 441, 441, 441, 456, 456, 456], providers: ["email"], dbBytes: 14948019, tables: 2, functions: 10, realtime: 1, buckets: 1, cron: true, jobs: { jobs: 2, ran: 312, ok: 311 }, edge: 1 },
+        tables: [{ name: "games", rows: 18234, bytes: 9.8e6 }, { name: "players", rows: 456, bytes: 2.1e6 }],
+        jobs: [
+          { jobid: 1, name: "tidy-old-games", schedule: "0 3 * * *", active: true, last: { status: "succeeded", at: iso(60 * 7) }, ran: 1, failed: 0 },
+          { jobid: 2, name: "weekly-ladder", schedule: "*/5 * * * *", active: true, last: { status: "failed", at: iso(3) }, ran: 288, failed: 1 },
+        ],
+        functions: { db: ["make_move", "start_game", "this_week"], edge: [{ name: "invite-friend", status: "ACTIVE", updated: Date.now() - 86400e3 * 4 }] },
+        storage: [{ name: "avatars", public: true }] },
       { ref: "azlmlldumsuejdkduxoy", name: "Bridge", region: "us-east-1", status: "ACTIVE_HEALTHY", created: iso(9000),
         usage: { users: 1, anon: 0, active7: 1, new7: 0, daily: Array(14).fill(1), providers: ["github"], dbBytes: 11e6, tables: 1, functions: 0, realtime: 0, buckets: 0, cron: false, jobs: null, edge: 0 } },
     ],

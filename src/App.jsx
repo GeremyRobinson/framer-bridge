@@ -10,15 +10,18 @@ const checking = new Set();
 import { Island } from "./ui/Island.jsx";
 import { Canvas, Stack } from "./ui/Canvas.jsx";
 import { Ring } from "./ui/masters.jsx";
-import { SignIn, Welcome, Choose, Setup, LinkSetup, Activity, Account, allowedFor, applyTheme } from "./ui/views.jsx";
+import { SignIn, Welcome, Choose, Setup, LinkSetup, allowedFor } from "./ui/views.jsx";
+import { applyTheme } from "./ui/sections.jsx";
 import { Pill } from "./ui/bar.jsx";
 import { Home, BlockView } from "./ui/controls.jsx";
-import { TileSize, useTileSize } from "./ui/tiles.jsx";
+import { TileSize, useTileSize, forgetPages } from "./ui/tiles.jsx";
 
 applyTheme();
 
 /** The sign-in's width, in the middle. Opened, the bar is as wide as four widgets (tiles.jsx). */
 const SIGNIN_W = 400;
+/** A section's width: room for a widget opened up (the island keeps 10px from a phone's edges). */
+const SECTION_W = 460;
 
 function useMedia(q) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -57,20 +60,30 @@ export function App() {
   useEffect(() => { if (S.phase === "in" && S.fresh) { S.fresh = false; setUi((u) => ({ ...u, view: "welcome" })); } }, [version]);
 
   const nav = useMemo(() => {
-    const set = (patch) => setUi((u) => ({ ...u, ...patch }));
+    // A view opens on its first page; going into a section and back keeps the page.
+    const set = (patch, keepPage = false) => { if (!keepPage) forgetPages(); setUi((u) => ({ ...u, ...patch })); };
     const newAt = (x, y, from, extra = {}) => {
       if (!extra.allowed && !allowedFor(from).length) return say(from?.type === "supabase" ? "Drop it on the hosting block of the app that uses it" : "Nothing can be made from here", "");
       set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
     };
     return {
       /** The pill, tapped: Home, its widgets. */
-      open: () => set({ view: "home", sel: null, pending: null, more: false }),
-      close: () => set({ view: "pill", sel: null, pending: null, more: false }),
+      open: () => set({ view: "home", sel: null, pending: null, section: null }),
+      close: () => set({ view: "pill", sel: null, pending: null, section: null }),
       /** ⌘K: Home, to jump to anything or do anything. */
-      home: () => set({ view: "home", sel: null, pending: null, more: false }),
-      to: (view, extra = {}) => set({ view, ...extra }),
-      /** Select a block: its widgets in the bar. fly: bring it into view just under the bar. */
-      block: (id, fly = false) => set({ view: "block", sel: id, pending: null, more: false, ...(fly ? { fly: Math.random() } : {}) }),
+      home: () => set({ view: "home", sel: null, pending: null, section: null }),
+      /** One of Home's sections: Activity, Connections. */
+      homeSection: (section) => set({ view: "home", sel: null, pending: null, section, morph: null }),
+      to: (view, extra = {}) => set({ view, section: null, ...extra }),
+      /** Select a block: its overview in the bar. fly: bring it into view just under the bar. */
+      block: (id, fly = false) => set({ view: "block", sel: id, pending: null, section: null, ...(fly ? { fly: Math.random() } : {}) }),
+      /** Open a section of what the bar shows, growing it out of the tile tapped (from). */
+      section: (section, from) => {
+        const isl = document.querySelector(".island")?.getBoundingClientRect(), r = from?.getBoundingClientRect?.();
+        set({ section, morph: isl && r ? { section, rect: { x: r.left - isl.left, y: r.top - isl.top, w: r.width, h: r.height } } : null }, true);
+      },
+      /** Back from a section to the overview. */
+      overview: () => set({ section: null }, true),
       add: () => newAt(null, null, null),
       newAt,
       /** A new block joined to b; kind skips the choice when the button already said it. */
@@ -96,25 +109,28 @@ export function App() {
     const key = (e) => {
       if (S.phase !== "in") return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); nav.home(); }
-      if (e.key === "Escape" && !["welcome"].includes(ui.view)) nav.close();
+      // Escape leaves a section for its overview first, then folds the bar.
+      if (e.key === "Escape" && !["welcome"].includes(ui.view)) { if (ui.section) nav.overview(); else nav.close(); }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [nav, ui.view]);
+  }, [nav, ui.view, ui.section]);
 
   let view = ui.view, content, width = tiles.gw;
   if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="lead"><Ring spin sm /></span><span className="say"><span>Opening Bridge</span></span></div>; width = "fit"; }
   else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = SIGNIN_W; }
   else {
     const props = { g, ui, nav, phone };
-    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup, activity: Activity, account: Account };
+    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup };
     const V = views[view] || Pill;
     content = <V {...props} />;
-    // At rest the pill fits its words. Opened, the bar is four widgets wide in every view,
-    // so it only grows down as you go deeper (More opens under the widgets).
-    width = view === "pill" ? "fit" : view === "welcome" ? SIGNIN_W : tiles.gw;
+    // At rest the pill fits its words. Opened, the bar is four widgets wide; a section
+    // (a doorway grown into the island) is wider, for a widget opened up.
+    width = view === "pill" ? "fit" : view === "welcome" ? SIGNIN_W : ui.section && (view === "block" || view === "home") ? SECTION_W : tiles.gw;
   }
-  const key = `${view}:${ui.sel || ""}:${ui.pending?.n || ""}`;
+  const section = (view === "block" || view === "home") && ui.section ? ui.section : "";
+  const key = `${view}:${ui.sel || ""}:${section}:${ui.pending?.n || ""}`;
+  const morph = section && ui.morph?.section === section ? { key, rect: ui.morph.rect } : null;
   useEffect(() => { document.body.dataset.view = view; }, [view]);
   const out = view === "signin" || view === "welcome" || view === "starting";
   return (
@@ -122,7 +138,7 @@ export function App() {
       {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
       {S.phase !== "in" && <div className="screen out" />}
       <TileSize.Provider value={tiles}>
-        <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
+        <Island viewKey={key} width={width} morph={morph} center={view === "signin" || view === "welcome"}>{content}</Island>
       </TileSize.Provider>
     </>
   );

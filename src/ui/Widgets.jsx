@@ -100,6 +100,65 @@ export const Use = ({ st, title, note, meter }) => (
   <div className="w-use"><Dot st={st} /><span className="t-text clip">{title}</span><span className="t-note">{note}{meter != null && <Meter value={meter} />}</span></div>
 );
 
+// ------------------------------------------------------------------ opened up
+// A canvas widget given more room, for the island's sections: the same header row (a
+// chip in the kind's colour, a label, a light at the end), figures with their notes,
+// use rows with health lights, and the same charts.
+
+const cx = (...c) => c.filter(Boolean).join(" ");
+
+/**
+ * Panel: a widget opened up. type: a kind for its chip; icon: a grey icon instead.
+ * label: the header's words; end: at the header's end (a Status, a count). figure + note:
+ * the one figure it shows, switching like a ledger. tone "err" tints it.
+ */
+export function Panel({ type, icon, label, end, figure, note, tone, className, children }) {
+  return (
+    <div className={cx("m-panel", tone, className)}>
+      {(type || icon || label || end) && (
+        <div className="w-hd">
+          {type ? <Chip type={type} /> : icon ? <span className="w-chip plain">{icon}</span> : null}
+          {label && <span className="t-note clip">{label}</span>}
+          {end != null && <span className="end t-note">{end}</span>}
+        </div>
+      )}
+      {figure != null && <div className="w-fig"><Sw>{figure}</Sw>{note && <span className="t-note clip">{note}</span>}</div>}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Lines: use rows with room for a second line. Each: st (a light; leave it out for none),
+ * title (href opens it elsewhere, onClick goes there here), note under it, end at the
+ * right (a time, or an Inline button). empty: said when there are none.
+ */
+export const Lines = ({ items, empty }) => (
+  <div className="w-lines">
+    {items.map((r, i) => (
+      <div className="w-line" key={r.key ?? i}>
+        {r.st !== undefined ? <Dot st={r.st} /> : <i />}
+        <div className="t">
+          <span className="t-text clip">
+            {r.href ? <a href={r.href} target="_blank" rel="noopener noreferrer">{r.title}</a>
+              : r.onClick ? <button type="button" className="w-go" onClick={r.onClick}>{r.title}</button> : r.title}
+          </span>
+          {r.note && <span className="t-note">{r.note}</span>}
+        </div>
+        {r.end != null && r.end !== "" && <span className="end t-note">{r.end}</span>}
+      </div>
+    ))}
+    {!items.length && empty && <p className="t-note w-empty">{empty}</p>}
+  </div>
+);
+
+/** Figs: figures side by side, each over its note. items: [[figure, note]]. */
+export const Figs = ({ items }) => (
+  <div className="w-figs">
+    {items.map(([f, n], i) => <div key={i}><Sw>{f}</Sw><span className="t-note clip">{n}</span></div>)}
+  </div>
+);
+
 /** Health word tones: switching to a health word flashes in its health colour. */
 const TONE = { ok: "var(--ok)", busy: "var(--busy)", err: "var(--err)" };
 
