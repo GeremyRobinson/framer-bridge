@@ -939,7 +939,7 @@ export function ActivitySection({ g }) {
   const items = activity(g);
   return (
     <>
-      <Panel icon={I.clock} label="Every project" end={`Next check in ${countdown()}`}>
+      <Panel icon={I.clock} label="Latest" end={`Next check in ${countdown()}`}>
         <Lines items={items.map((i, k) => ({ key: k, st: i.dot, title: i.title, note: i.meta, href: i.href }))} empty="Nothing yet. Connect a site and its first sync shows here." />
       </Panel>
     </>
@@ -961,9 +961,9 @@ export function ConnectionsSection() {
   const forget = (f) => <Inline onClick={() => { f(); bump((x) => x + 1); changed(); }}>Forget</Inline>;
   return (
     <>
-      <Panel icon={I.user} label="Connections" end={`${1 + hasVercelToken() + hasSupabaseToken()} of 3`}>
+      <Panel icon={I.user} label="Logins" end={`${1 + hasVercelToken() + hasSupabaseToken()} connected`}>
         <Lines items={[
-          { key: "gh", st: "ok", title: `GitHub · ${S.me?.login}`, note: `Signed in with GitHub. ${S.accountId ? "Your blocks follow you to every device." : "Signed in with a token, kept in this browser."}` },
+          { key: "gh", st: "ok", title: `GitHub · ${S.me?.login}`, note: S.accountId ? "Signed in with GitHub. Your blocks follow you to every device." : "Signed in with GitHub using a token, kept in this browser." },
           { key: "v", st: hasVercelToken() ? "ok" : "", title: "Vercel", note: hasVercelToken() ? "Connected: deploys, domains, variable names" : "Not connected. Its deploys still show from GitHub.", end: hasVercelToken() ? forget(() => { setVercelToken(null); vproj.clear(); }) : undefined },
           { key: "s", st: hasSupabaseToken() ? "ok" : "", title: "Supabase", note: hasSupabaseToken() ? "Connected: health, counts, tables, jobs" : "Not connected", end: hasSupabaseToken() ? forget(() => setSupabaseToken(null)) : undefined },
         ]} />
