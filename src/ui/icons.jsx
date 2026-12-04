@@ -38,7 +38,6 @@ export const I = {
   copy: svg(<><rect x="7" y="7" width="9.5" height="9.5" rx="2" /><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6A1.5 1.5 0 0 0 5.5 12.5H7" /></>),
   lock: svg(<><rect x="4.5" y="9" width="11" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></>),
   bolt: svg(<path d="M11 2.5 4.5 11H10l-1 6.5L15.5 9H10l1-6.5Z" />),
-  layers: svg(<><path d="M10 3.5 17 7.5l-7 4-7-4 7-4Z" /><path d="M3 11l7 4 7-4" /></>),
   panel: svg(<><rect x="3.5" y="3.5" width="13" height="13" rx="2.5" /><path d="M11.5 3.5v13" /></>),
   pointer: svg(<path d="M5 3.5 15.5 9l-4.6 1.3L9 15.2 5 3.5Z" />),
   hand: svg(<path d="M7 10.5V5.2a1.2 1.2 0 0 1 2.4 0V9.5M9.4 9V4.2a1.2 1.2 0 0 1 2.4 0V9.5M11.8 9.5V5.4a1.2 1.2 0 0 1 2.4 0V12a5 5 0 0 1-5 5h-.4a4.6 4.6 0 0 1-3.7-1.9l-2-2.8a1.3 1.3 0 0 1 2-1.6L7 12" />),

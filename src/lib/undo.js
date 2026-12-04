@@ -37,5 +37,3 @@ export function redo() {
   say(`Did again: ${s.label}`, "");
   tell();
 }
-/** Forget everything (signing out). */
-export function clearUndo() { done.length = 0; undone.length = 0; tell(); }

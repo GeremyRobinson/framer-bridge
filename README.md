@@ -16,7 +16,7 @@ repositories.
    (`supabase/schema.sql`, one row per user behind row-level security), so
    they follow you to every device.
 2. Connect a site: add a Framer site block (the + in the bar), then drag its
-   dot to a repository block, or drop it on empty space and pick a repository
+   port to a repository block, or drop it on empty space and pick a repository
    or a new one. The app turns on
    GitHub Pages and commits these to the repo:
    - `.github/workflows/sync.yml`, the sync workflow
@@ -69,7 +69,7 @@ Pages and Vercel in its Settings.
 
 ## Domains
 
-Each custom domain is a block after the site's GitHub Pages or Vercel block: drag from the hosting block's dot (or use Add a domain on it) to add one. Bridge checks each domain live over DNS-over-HTTPS. For a domain that does not point here yet, it says where the domain's DNS is managed (Squarespace Domains, Cloudflare, Vercel and so on) and shows the exact records to change, with Copy buttons. It suggests the domain the Framer site is published on, read from the exported homepage.
+Each custom domain is a block after the site's GitHub Pages or Vercel block: drag from the hosting block's port (or use Add a domain in its panel) to add one. Bridge checks each domain live over DNS-over-HTTPS. For a domain that does not point here yet, it says where the domain's DNS is managed (Squarespace Domains, Cloudflare, Vercel and so on) and shows the exact records to change, with Copy buttons. It suggests the domain the Framer site is published on, read from the exported homepage.
 
 Bridge never changes DNS records itself. Only the web records it shows need to change; email records (MX, SPF, DKIM, DMARC) stay as they are. Once every domain is green, remove the domain from the site in Framer.
 
@@ -79,7 +79,7 @@ On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom 
 
 A GitHub repository can be a source too: a CMS content repo, a ledger's data,
 anything kept in Git. Add it as a block (the + in the bar, then GitHub
-repository), then drag its dot to another repository and pick a branch, a folder to copy (or the
+repository), then drag its port to another repository and pick a branch, a folder to copy (or the
 whole repository) and the folder to copy it into. From then on every push to
 that branch copies the folder over, replacing what's in the destination folder.
 
@@ -103,8 +103,8 @@ the secret once a repo has no links left.
 ## The canvas and the bar
 
 The canvas is a map of your projects: every block is a system, every cable a
-connection. Blocks joined by cables form a project, named just above its top-left
-block. Anything can connect to anything. Where Bridge knows what a connection means
+connection. Blocks joined by cables form a project, named by a small tag above its
+first block ("issei-en · 4 systems"). Anything can connect to anything. Where Bridge knows what a connection means
 it acts on it; any other cable is kept as you drew it.
 
 | Block | Kind | What its cable does |
@@ -118,110 +118,106 @@ it acts on it; any other cable is kept as you drew it.
 The colour says what kind of system a block is, and a cable is the colour of what
 flows through it (its source). Green, amber and red only ever mean health, which is
 why Supabase is pink here rather than its own green. A cable that only shows a
-connection Bridge doesn't act on is solid, with no light running along it.
+connection Bridge doesn't act on is solid, with no light running along it. A cable that
+is idle, waiting or stopped is dashed; how the last run went shows on the source's out
+port (green, red, amber while it runs), in its Last run and on the project's tag. A
+healthy block shows no light at all.
 
-Each block is a widget in one of three sizes on a 210px grid, like Home Screen
-widgets: small answers one question (is it up, and the one number that matters),
-medium adds the trend under it (deploys per day, people over two weeks), large adds a
-row for everything the system is used for. Pick a size in the block's On the canvas
-section in the bar. Numbers switch like a ledger when they change: only the changed characters
-flick, on a soft highlight in the colour of what the change means.
+Each block is a card with the same anatomy: a header (its kind's icon, its title, a status
+only when there is one, and a ••• menu), an optional figure, label-and-value rows, a Last
+run group on things that run (Last with its outcome, Next, Duration) and an optional chart.
+Small is the header and its rows, medium adds the last run or the figure, large adds a
+chart; pick a size in the block's On the canvas section. An address is compact: a tile,
+its name and its kind. Numbers switch like a ledger when they change: only the changed
+characters flick, on a soft highlight in the colour of what the change means. The design
+language (tokens and masters) is in `src/styles.css` and `src/ui/masters.jsx`.
 
 Bridge reads any repository on the canvas, not only the ones it syncs: its version,
 its last push, and its production deploys, which Vercel and GitHub Pages both record
 on GitHub, so hosting needs no extra login. A repository that uses Supabase offers to
 add its Supabase project. Supabase blocks show what the project is used for (the
 database and how full it is, sign-in, live updates, scheduled jobs, functions,
-storage) and are checked every minute. When one stops answering, its cable turns red,
+storage) and are checked every minute. When one stops answering, its port turns red,
 the app it feeds and that app's address are marked partly up, and the block says what
 stops, in a line you write. Supabase needs an access token from
 supabase.com/dashboard/account/tokens, kept in the browser. Its account API only
 answers its own website, so Bridge asks through its one server function,
 `api/supabase.js` on Vercel, which passes the token along for a fixed set of
-read-only calls and keeps nothing: projects, health, usage, and for the island's
+read-only calls and keeps nothing: projects, health, usage, and for its panel's
 sections tables, jobs, functions (database and edge) and storage buckets. Every query
 is fixed in the function; nothing from the request reaches SQL.
 
-Drag from a block's dot to another block to connect them. Drop on empty space (or
+Drag from a block's out port to another block to connect them. Drop on empty space (or
 double-click it) for a new block, then choose what it is; the bar's + puts one in the
-middle of what's on screen. Drag a block to move it; positions are
-kept in your browser. Drag across two or more cables on an empty part of the canvas
+middle of what's on screen. Drag a block to move it (or focus it and use the arrow keys);
+positions are kept in your browser. ⌘Z and ⇧⌘Z (or the toolbar's arrows) undo and redo
+moves, cables you draw or disconnect, and blocks you add or remove. Drag across two or more cables on an empty part of the canvas
 to tie them into a bundle, drag a tie to slide it, double-click it to cut it. Ties
 are springy and kept in your browser; the cables are drawn by `src/lib/cables.js`.
 It moves like a design tool. With a mouse or trackpad: scroll to move around, pinch
 or ⌘/ctrl-scroll to zoom, hold space (or the middle button) and drag to move, ⌘+ and
-⌘− to zoom, ⌘0 for 100%, F to fit. On a touch screen: drag empty space to move (a
+⌘− to zoom, ⌘0 for 100%, F to fit. The floating toolbar at the foot has the same: select
+and hand (drag anywhere to move), undo and redo, zoom out, the zoom, zoom in, fit. On a touch screen: drag empty space to move (a
 fling keeps gliding), pinch to zoom, and hold a finger still to start tying cables.
 Tablets get the same canvas; only phones (600px wide or less) stack each project's
 blocks, one under another.
 
-Everything else lives in the bar at the top, the island. At rest it's a pill; opened,
-it shows a handful of live widgets on one grid, like Control Center, and grows from
-the pill to fit exactly the widgets it holds:
+Clicking a block opens its **side panel** on the right (a bottom sheet on a phone): its
+name and kind on a tile in its colour, a pair of figures, anything wrong, a doorway per
+section summing up what's inside ("2 PRs · 1 issue", "30m ago · No change"), and its
+actions at the foot (Sync now, with a running timer while it runs and Try again when the
+export failed; View site; Check now). A doorway opens its section in the panel, with Back;
+Escape goes back, then closes. A section's buttons sit at the panel's foot.
 
-- **The pill** (52px) sums up every project: how many, "all up", and a dot per
-  project in its health colour. Tap a dot and the canvas flies to that project. Now
-  and then recent news passes through ("othello deployed 2 min ago") and leaves.
-- **Problems come first.** A failed export, a failed deploy or a Supabase project
-  that stopped answering takes the pill with its fix (Try again, Look), ahead of any
-  routine sync. Two or more step through with "1 of 2".
-- **Tiles.** Tiles are 100px squares, wide or big, 6px apart; on a narrow phone they
-  shrink (to about 67px at 320px wide) so the island keeps 10px from each side, always
-  four across. Small tiles say the short form of a value.
-- **Pages.** When a view's tiles don't fit two rows (one in a short window) they split
-  into pages: swipe or drag sideways, scroll sideways on a trackpad, press ← → while the
-  island has focus, or tap the dots under the grid.
-- **A block's overview**: select one and the island shows its name, its state and its
-  tiles. The canvas widget shows the numbers at a glance; the island is where you dig in
-  and act. The first tiles are its live actions (Sync now, with a running timer while it
-  runs and a red Retry when the export failed; View site; Check now). Every other tile is
-  a doorway to a section, named at its top with an arrow, summing up in a line something
-  the canvas doesn't show: "2 PRs · 1 issue", "30m ago · No change", "14 pages · 2 CMS".
-- **A section**: tapping a doorway grows it into the island (the tile springs out to fill
-  it, then the section's cards arrive one by one; without motion if you've asked for less).
-  The head says Back, the section and the block. Escape or Back returns to the overview, on
-  the page you left; Escape again closes. Sections are 460px wide (the window less 20px on
-  a phone) and scroll under their head. Each reads like the canvas widget opened up: the
-  same chip-and-label header, figures with their notes, rows with health lights, charts.
-  - A site's repository: Sync (Check, Export, Deploy, Live with times and durations; Sync
-    now, Check now, Pause), History (each run, its log, Re-run for a failed one), Pages
-    (every exported page, linked on the live site; CMS collections; files), Code (open pull
-    requests and issues, recent commits), Links (copies in and out, Unlink, Copy a folder
-    to…), Domains (DNS, records with Copy, add and remove), Settings (the site, the design
-    project), People, On the canvas (size, what it's joined to, Disconnect for a cable you
-    drew).
-  - Any other repository: Code, Actions (every workflow's recent runs, Re-run), Hosting,
-    Data (its Supabase, or connect one), Links, People, On the canvas (and Remove block).
-  - People: who can push, who's invited (Cancel), and Invite a GitHub username with push
-    access; they get an email from GitHub to accept. Only an admin can do this; Bridge
-    says so plainly.
-  - GitHub Pages and Vercel: Deploys (with a Vercel token, Vercel's own, with Redeploy for
-    the latest production deploy), Domains, Settings (with a Vercel token: environment
-    variable names and where they apply, never their values), Data, On the canvas.
-  - A domain: Records, Checks (DNS, HTTPS, where DNS is managed, when it was checked), On
-    the canvas.
-  - Supabase: Health (each service), Tables (rows, size), Sign-in (people, new people per
-    day), Jobs (each pg_cron job, its schedule in words, its last run, failures in a day),
-    Functions (database and edge), Storage (buckets, public or private), If it stops, On
-    the canvas.
-  - A Framer site: Publish, Pages, On the canvas.
-- **Home** (tap the pill, or ⌘K): problems first, each a tile with its fix; then a tile
-  per project with its last week of activity; Add, Check every site, Activity (a live
-  feed across every project: syncs, deploys, Supabase changing state), Logins (the
-  Connections section: GitHub, Vercel and Supabase, connected or not, and appearance; the
-  pill's avatar opens it too) and Appearance. Type to turn it into a list of every block
-  and action, arrow keys to move, Enter to go.
-- **A new block starts on the canvas**: + puts a dashed block with a plus in the
-  nearest clear spot to the middle of the screen, and the island asks what it is:
-  Framer site, GitHub, Vercel or Supabase. Then it only asks what it must (which
-  repository, which Supabase project, which address).
+- A site's repository: Sync (Check, Export, Deploy, Live with times and durations; Sync
+  now, Check now, Pause), History (each run, its log, Re-run for a failed one), Pages
+  (every exported page, linked on the live site; CMS collections; files), Code (open pull
+  requests and issues, recent commits), Links (copies in and out, Unlink, Copy a folder
+  to…), Domains (DNS, records with Copy, add and remove), Settings (the site, the design
+  project), People, On the canvas (size, what it's joined to, Disconnect for a cable you
+  drew).
+- Any other repository: Code, Actions (every workflow's recent runs, Re-run), Hosting,
+  Data (its Supabase, or connect one), Links, People, On the canvas (and Remove block).
+- People: who can push, who's invited (Cancel), and Invite a GitHub username with push
+  access; they get an email from GitHub to accept. Only an admin can do this; Bridge
+  says so plainly.
+- GitHub Pages and Vercel: Deploys (with a Vercel token, Vercel's own, with Redeploy for
+  the latest production deploy), Domains, Settings (with a Vercel token: environment
+  variable names and where they apply, never their values), Data, On the canvas.
+- A domain: Records, Checks (DNS, HTTPS, where DNS is managed, when it was checked), On
+  the canvas.
+- Supabase: Health (each service), Tables (rows, size), Sign-in (people, new people per
+  day), Jobs (each pg_cron job, its schedule in words, its last run, failures in a day),
+  Functions (database and edge), Storage (buckets, public or private), If it stops, On
+  the canvas.
+- A Framer site: Publish, Pages, On the canvas.
+- Activity (a live feed across every project: syncs, deploys, Supabase changing state)
+  and Connections (GitHub, Vercel and Supabase, connected or not, appearance, sign out)
+  open in the panel too.
+
+The bar at the top, the island, is for status, search and adding:
+
+- **The pill** (40px) sums up every project: how many, "all up", and a dot per project
+  in its health colour (tap one and the canvas flies there). Now and then recent news
+  passes through ("othello deployed 2 min ago"). Then search, + and your account.
+- **Problems come first.** A failed export, a failed deploy or a Supabase project that
+  stopped answering takes the pill with its fix (Try again, Look), ahead of any routine
+  sync. Two or more step through with "1 of 2".
+- **Home** (tap the pill, or ⌘K): one list: problems with their fix, your projects, then
+  Add a block, Check every site now, Add Vercel, Add Supabase, Activity, Account and
+  connections, appearance and Sign out. Type to narrow it to every block and action;
+  arrow keys move, Enter goes.
+- **A new block starts on the canvas**: + puts a dashed block in the nearest clear spot to
+  the middle of the screen, and the island asks what it is: Framer site, GitHub
+  repository, Vercel or Supabase. Then it only asks what it must (which repository,
+  which Supabase project, which address).
 - **Vercel**: with a Vercel token saved (Connections), it lists your Vercel projects;
   picking one adds its GitHub repository, and its Vercel block comes with it from the
   deploys GitHub records. Without a token, pick the repository instead; Bridge says
-  plainly when it finds no Vercel deploys for it. A project already on the canvas
-  flies to its block.
+  plainly when it finds no Vercel deploys for it. A project already on the canvas opens
+  its block.
 
-A site's repository on the canvas shows four lights:
+A site's repository's Sync section shows four steps:
 
 | Light | Meaning |
 | --- | --- |

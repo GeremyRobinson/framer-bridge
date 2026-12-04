@@ -29,7 +29,6 @@ export const SIZE_WORDS = { s: "Small: the header and its rows", m: "Medium: add
 
 /** A cable is the colour of what flows through it: what its source block is. */
 export const cableKind = (a) => KINDS[a?.type]?.cat || "code";
-export const portKind = (type) => KINDS[type]?.cat || "";
 
 /** Cards are 256px wide; their height follows what's in them. An address is compact. */
 export const UNIT = 256;

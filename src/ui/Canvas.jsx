@@ -21,7 +21,7 @@ const PAD = 60;
 /** Where the canvas keeps clear of the island above and the toolbar below. */
 const TOP = 72, FOOT = 72;
 /** The side panel's width, with its margin: the canvas flies blocks clear of it. */
-export const PANEL_W = 360;
+const PANEL_W = 360;
 
 /** Undo's state, for the toolbar. */
 const useUndo = () => {
