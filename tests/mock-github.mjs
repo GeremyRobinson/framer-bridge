@@ -13,12 +13,18 @@ function run(event, minAgo, outcome) {
   // outcome: "shipped" | "quiet" | "export-failed" | "running"
   const id = seq++;
   const started = iso(minAgo), done = iso(minAgo - 1);
-  const job = (name, conclusion, status = "completed") => ({ name, status, conclusion, started_at: started, completed_at: status === "completed" ? done : null, steps: status === "completed" ? [] : [{ name: "Run export", status: "in_progress" }] });
+  // Seconds into the run, as GitHub reports each job's and step's start and end.
+  const at = (s) => new Date(Date.parse(started) + s * 1000).toISOString();
+  const step = (name, a, b, conclusion = "success") => ({ name, status: b == null ? "in_progress" : "completed", conclusion: b == null ? null : conclusion, started_at: at(a), completed_at: b == null ? null : at(b) });
+  const CHECK = [step("Set up job", 0, 1), step("Fingerprint the published site", 1, 4), step("Check whether this version is already published", 4, 5)];
+  const EXPORT = [step("Set up job", 6, 7), step("Export the site", 7, 24), step("Check the export before publishing", 24, 26), step("Save the design project", 26, 28), step("Rebuild the site as a React app", 28, 35), step("Commit the exported files to site/, project/ and app/", 35, 40)];
+  const DEPLOY = [step("Set up job", 41, 42), step("Run actions/deploy-pages@v4", 42, 57), step("Remember this version as published", 57, 58)];
+  const job = (name, conclusion, a, b, steps, status = "completed") => ({ name, status, conclusion, started_at: status === "completed" || status === "in_progress" ? at(a) : null, completed_at: status === "completed" ? at(b) : null, steps });
   const jobs = {
-    shipped: [job("Check for changes", "success"), job("Export", "success"), job("Deploy", "success")],
-    quiet: [job("Check for changes", "success"), job("Export", "skipped"), job("Deploy", "skipped")],
-    "export-failed": [job("Check for changes", "success"), job("Export", "failure"), job("Deploy", "skipped")],
-    running: [job("Check for changes", "success"), job("Export", null, "in_progress")],
+    shipped: [job("Check for changes", "success", 0, 5, CHECK), job("Export", "success", 6, 40, EXPORT), job("Deploy", "success", 41, 59, DEPLOY)],
+    quiet: [job("Check for changes", "success", 0, 5, CHECK), job("Export", "skipped", 5, 5, []), job("Deploy", "skipped", 5, 5, [])],
+    "export-failed": [job("Check for changes", "success", 0, 5, CHECK), job("Export", "failure", 6, 24, [step("Set up job", 6, 7), step("Export the site", 7, 24, "failure")]), job("Deploy", "skipped", 24, 24, [])],
+    running: [job("Check for changes", "success", 0, 5, CHECK), job("Export", null, 6, null, [step("Set up job", 6, 7), step("Export the site", 7, null)], "in_progress")],
   }[outcome];
   return {
     run: { id, event, status: outcome === "running" ? "in_progress" : "completed", conclusion: outcome === "running" ? null : outcome === "export-failed" ? "failure" : "success", run_started_at: started, created_at: started, updated_at: done, html_url: `https://github.com/run/${id}` },

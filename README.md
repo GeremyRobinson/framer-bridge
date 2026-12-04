@@ -195,6 +195,20 @@ Escape goes back, then closes. A section's buttons sit at the panel's foot.
   and Connections (GitHub, Vercel and Supabase, connected or not, appearance, sign out)
   open in the panel too.
 
+A site's **timeline** opens in a dock over the bottom of the canvas (Timeline in its
+panel or its ••• menu; while a sync runs, its amber button, or the timer in the pill).
+A lane per system (Framer, GitHub, GitHub Pages or Vercel, the address), drawn from the
+times GitHub reports for each job and step:
+
+- **Sync**: one run. Each step is a pill as long as it took; a lane waiting its turn is
+  dashed; the deploy's join counts in the check and the export (2/2). While a run is
+  going, a now line moves across and the clock reads elapsed against a typical sync (the
+  median of the runs that shipped, "0:43 / 1:00"). Step back through earlier runs; a
+  finished one can be replayed. Its foot: time per system.
+- **Activity**: the last six hours as moments: new publishes, syncs with how long they
+  took, quiet checks as small dots, deploys, failures in red, and what each system did,
+  counted. Older than the runs GitHub gave back is shaded.
+
 The bar at the top, the island, is for status, search and adding:
 
 - **The pill** (40px) sums up every project: how many, "all up", and a dot per project

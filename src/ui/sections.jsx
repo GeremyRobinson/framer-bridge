@@ -110,7 +110,7 @@ const STEP = { ok: "ok", busy: "busy", err: "err", idle: "", skip: "" };
 const took = (j) => (j?.started_at && j.completed_at ? dur(secs(j.started_at, j.completed_at)) : null);
 const jobWhen = (j) => (j?.started_at ? [ago(j.started_at), took(j) && `took ${took(j)}`].filter(Boolean).join(", ") : null);
 
-function SyncSection({ b }) {
+function SyncSection({ b, nav }) {
   useNow();
   const p = S.projects.get(b.project);
   const [pausing, setPausing] = useState(false);
@@ -142,6 +142,7 @@ function SyncSection({ b }) {
       </Group>
       <Actions>
         <Btn primary onClick={() => sync([p.full])}>{m.why ? "Try again" : "Sync now"}</Btn>
+        <Btn onClick={() => nav.timeline(p.full)}>Timeline</Btn>
         {m.why && run && <Link href={run.html_url}>Run log</Link>}
         <Btn onClick={() => sync([p.full], false)}>Check now</Btn>
         <Btn quiet onClick={togglePause} disabled={pausing}>{p.paused ? "Resume auto-sync" : "Pause"}</Btn>
@@ -1016,11 +1017,13 @@ function siteRepoPlan(b, g, nav) {
   const r = p.report;
   const at = run && (run.run_started_at || run.created_at);
   const actions = [
-    m.running ? act("sync", <>{`${m.step.split(" ")[0]}…`} <Sw className="">{m.since ? since(m.since) : "0:00"}</Sw></>, null, { tone: "run", disabled: true, name: `Syncing: ${m.step}` })
+    // While it runs, the running button opens its timeline, to watch it step by step.
+    m.running ? act("sync", <>{`${m.step.split(" ")[0]}…`} <Sw className="">{m.since ? since(m.since) : "0:00"}</Sw></>, null, { tone: "run", name: `Syncing: ${m.step}. Open its timeline`, onClick: () => nav.timeline(p.full) })
       : m.why ? act("sync", "Try again", I.sync, { primary: true, tone: "err", onClick: () => sync([p.full]) })
       : act("sync", "Sync now", I.sync, { primary: true, onClick: () => sync([p.full]) }),
     m.why && run ? act("log", "Run log", I.log, { href: run.html_url }) : act("view", "View site", I.out, { href: url }),
-  ];
+    m.running ? null : act("timeline", "Timeline", I.timeline, { onClick: () => nav.timeline(p.full) }),
+  ].filter(Boolean);
   const figs = [[at ? short(at) : "–", at ? "since the last sync" : "no syncs yet"], [p.paused ? "Paused" : m.running ? since(m.since) : countdown(), p.paused ? "auto-sync is off" : m.running ? m.step.toLowerCase() : "until the next check", true]];
   const doors = [
     { key: "sync", title: "Sync", icon: I.clock, Body: SyncSection, value: p.paused ? "Paused" : m.running ? m.step.split(" ")[0] : countdown(), label: p.paused ? "Auto-sync off" : m.running ? "Live stays up" : "Next check", dot: m.state[0] === "ok" ? undefined : m.state[0] || undefined, name: `Sync: ${p.paused ? "paused" : m.running ? m.step : `next check in ${countdown()}`}` },

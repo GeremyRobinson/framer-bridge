@@ -106,7 +106,7 @@ export function Pill({ g, ui, nav, phone }) {
     const m = model(busy);
     lead = <Spin />;
     say_ = <><span className="title clip">Syncing {name(busy.full)}</span>{!phone && <span className="mu clip">{m.step}</span>}</>;
-    end = m.since && <span className="chip s">{since(m.since)}</span>;
+    end = m.since && <button type="button" className="chip s" aria-label={`Timeline of ${name(busy.full)}'s sync`} title="Timeline" onClick={stop(() => nav.timeline(busy.full))}>{since(m.since)}</button>;
     track = true;
   } else if (S.scanning && !projects.length) {
     lead = <Spin />;

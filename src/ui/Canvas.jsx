@@ -191,7 +191,7 @@ export function Canvas({ g, ui, nav, out }) {
   useEffect(() => {
     const el = screen.current;
     const wheel = (e) => {
-      if (e.target.closest(".island, .toolbar, .menu")) return;
+      if (e.target.closest(".island, .toolbar, .menu, .tl-dock")) return;
       e.preventDefault();
       stopGlide();
       touched.current = true;
@@ -212,7 +212,7 @@ export function Canvas({ g, ui, nav, out }) {
     };
     for (const t of ["gesturestart", "gesturechange"]) el.addEventListener(t, gesture);
     const key = (e) => {
-      if (e.target.closest("input, textarea, select, .island, .panel")) return;
+      if (e.target.closest("input, textarea, select, .island, .panel, .tl-dock")) return;
       const mod = e.metaKey || e.ctrlKey, down = e.type === "keydown";
       const mid = [el.clientWidth / 2, el.clientHeight / 2];
       if (down && mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomAt(viewRef.current.k * 1.25, ...mid); }
@@ -236,7 +236,7 @@ export function Canvas({ g, ui, nav, out }) {
 
   // ---------------------------------------------------------------- cables
   useEffect(() => {
-    cables.current = createCables(map.current, svg.current, store, { events: screen.current, scale: () => viewRef.current.k, ignore: ".card, .tag, .island, .toolbar, .menu, .screen.hand, .screen.space" });
+    cables.current = createCables(map.current, svg.current, store, { events: screen.current, scale: () => viewRef.current.k, ignore: ".card, .tag, .island, .toolbar, .menu, .tl-dock, .screen.hand, .screen.space" });
     cables.current.setStoreKey(`framer-bridge:ties:${login}`);
   }, [login]);
   useLayoutEffect(() => {
@@ -266,7 +266,7 @@ export function Canvas({ g, ui, nav, out }) {
     record({ label: `Moved ${nameOf(id)}`, undo: () => savePos(id, from), redo: () => savePos(id, to) });
   };
   const onPointerDown = (e) => {
-    if (e.target.closest(".island, .toolbar, .menu")) return;
+    if (e.target.closest(".island, .toolbar, .menu, .tl-dock")) return;
     stopGlide();
     const el = screen.current;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -409,7 +409,7 @@ export function Canvas({ g, ui, nav, out }) {
     }
   };
   const onDoubleClick = (e) => {
-    if (e.target.closest(".card, .island, .toolbar, .menu, .tag")) return;
+    if (e.target.closest(".card, .island, .toolbar, .menu, .tag, .tl-dock")) return;
     const p = toMap(e);
     nav.newAt(p.x - UNIT / 2, p.y - 20, null);
   };

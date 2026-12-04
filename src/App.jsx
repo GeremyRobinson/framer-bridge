@@ -17,6 +17,7 @@ import { SignIn, Welcome, Choose, Setup, LinkSetup, allowedFor } from "./ui/view
 import { applyTheme } from "./ui/sections.jsx";
 import { Pill } from "./ui/bar.jsx";
 import { Home } from "./ui/controls.jsx";
+import { TimelineDock } from "./ui/Timeline.jsx";
 
 applyTheme();
 
@@ -72,6 +73,9 @@ export function App() {
       home: () => set({ view: "home", pending: null }),
       /** Fold the island back to the pill. The panel stays. */
       close: () => set({ view: "pill", pending: null }),
+      /** A site's timeline in the dock: "sync" or "activity". On a phone it takes the panel's place. */
+      timeline: (full, tab = "sync") => setUi((u) => ({ ...u, view: "pill", pending: null, timeline: { full, tab }, ...(matchMedia("(max-width: 600px)").matches ? { panel: null, sel: null, section: null } : {}) })),
+      closeTimeline: () => set({ timeline: null }),
       /** Close the side panel. */
       closePanel: () => set({ panel: null, sel: null, section: null }),
       /** Both: a tap on empty canvas. */
@@ -120,13 +124,14 @@ export function App() {
       if (mod && e.key.toLowerCase() === "z" && !e.target.closest?.("input, textarea, select")) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       if (e.key === "Escape" && ui.view !== "welcome") {
         if (ui.view !== "pill") nav.close();
+        else if (ui.timeline) nav.closeTimeline();
         else if (ui.section) nav.overview();
         else if (ui.panel) nav.closePanel();
       }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [nav, ui.view, ui.section, ui.panel]);
+  }, [nav, ui.view, ui.section, ui.panel, ui.timeline]);
 
   let view = ui.view, content, width = VIEW_W;
   if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="msg"><Spin /><span className="title">Opening Bridge</span></span></div>; width = "fit"; }
@@ -142,12 +147,14 @@ export function App() {
   useEffect(() => {
     document.body.dataset.view = view;
     document.body.dataset.panel = ui.panel ? (ui.panel === "block" ? ui.section || "overview" : ui.panel) : "";
-  }, [view, ui.panel, ui.section]);
+    document.body.dataset.timeline = ui.timeline ? ui.timeline.tab : "";
+  }, [view, ui.panel, ui.section, ui.timeline]);
   const out = view === "signin" || view === "welcome" || view === "starting";
   return (
     <>
       {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
       {S.phase !== "in" && <div className="screen out" />}
+      {S.phase === "in" && !out && ui.timeline && <TimelineDock ui={ui} nav={nav} />}
       {S.phase === "in" && !out && <SidePanel g={g} ui={ui} nav={nav} />}
       <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
     </>

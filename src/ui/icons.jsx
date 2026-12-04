@@ -43,6 +43,9 @@ export const I = {
   hand: svg(<path d="M7 10.5V5.2a1.2 1.2 0 0 1 2.4 0V9.5M9.4 9V4.2a1.2 1.2 0 0 1 2.4 0V9.5M11.8 9.5V5.4a1.2 1.2 0 0 1 2.4 0V12a5 5 0 0 1-5 5h-.4a4.6 4.6 0 0 1-3.7-1.9l-2-2.8a1.3 1.3 0 0 1 2-1.6L7 12" />),
   undo: svg(<><path d="M7.5 5.5 4 9l3.5 3.5" /><path d="M4 9h8a4 4 0 0 1 0 8h-2" /></>),
   redo: svg(<><path d="M12.5 5.5 16 9l-3.5 3.5" /><path d="M16 9H8a4 4 0 0 0 0 8h2" /></>),
+  play: svg(<path d="M6.5 4.5v11l9-5.5-9-5.5Z" />),
+  pause: svg(<path d="M7.5 5v10M12.5 5v10" />),
+  timeline: svg(<path d="M3.5 5.5h7M6.5 10h9M3.5 14.5h5" />),
   fit: svg(<path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4" />),
   github: (
     <svg viewBox="0 0 24 24" aria-hidden="true">

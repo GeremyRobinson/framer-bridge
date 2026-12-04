@@ -208,7 +208,7 @@ await until(async () => (await headTitle()) === "Sync" && (await headSub()) === 
 ok(Math.round((await panel().boundingBox()).width) === 336, "the panel keeps its width");
 ok(await page.evaluate(() => { const p = document.querySelector(".panel").getBoundingClientRect(); return [...document.querySelectorAll(".panel *")].every((el) => { const r = el.getBoundingClientRect(); return !r.width || (r.left >= p.left - 0.5 && r.right <= p.right + 0.5); }); }), "and nothing in it spills past the panel");
 ok((await panel().locator(".p-body .p-row > .k > .clip").allInnerTexts()).join(",") === "Check,Export,Deploy,Live", "it shows each step: Check, Export, Deploy, Live");
-ok((await panelText()).includes("took 1m 00s"), "with when each ran and how long it took");
+ok(/took \d+s/.test(await panelText()), "with when each ran and how long it took");
 ok(/\d:\d\d/.test(await panel().locator(".p-grp .g-fig").first().innerText()), "and a running timer while it syncs");
 ok((await pbutton("Copy address").count()) === 1, "the live step copies the address");
 await pbutton("Check now").click();
@@ -226,6 +226,44 @@ await openSection("History");
 await until(async () => (await panelText()).includes("Shipped a new publish") && (await panelText()).includes("No change"), "History lists each sync run and what came of it");
 ok((await panel().locator(".p-row a").first().getAttribute("href")).startsWith("https://github.com/run/"), "each opens its log");
 await back();
+
+console.log("Timeline");
+const dock = () => page.locator(".tl-dock");
+const dbutton = (name) => dock().getByRole("button", { name, exact: true });
+ok((await pbutton("Timeline").count()) === 0, "while a sync runs, its running button stands in for Timeline");
+await panel().locator(".p-ft .btn.run").click();
+await until(async () => (await dock().count()) === 1 && (await page.evaluate(() => document.body.dataset.timeline)) === "sync", "and opens the site's timeline in a dock over the canvas");
+ok((await dock().locator(".tl-nm > span:nth-child(2)").allInnerTexts()).join(",") === "Framer,GitHub,GitHub Pages,issei-en.com", "a lane per system: Framer, GitHub, GitHub Pages, the address");
+await until(async () => (await dock().locator(".tl-now").count()) === 1 && /Now/.test(await dock().locator(".tl-runs").innerText()), "the sync running now, with a now line");
+ok(/\d:\d\d\s*\/ 1:00/.test(await dock().locator(".clock").innerText()), "and how long it's taken against a typical sync (1:00)");
+{
+  const pnl = await panel().boundingBox();
+  await until(async () => { const d = await dock().boundingBox(); return d.x + d.width <= pnl.x - 8 && Math.round(900 - d.y - d.height) === 12; }, "the dock sits beside the panel, 12px in");
+  await until(async () => (await page.locator(".toolbar").boundingBox()).y + 40 <= (await dock().boundingBox()).y, "and the toolbar moves up above it");
+}
+// Two syncs were started above; step back to the one that shipped.
+for (let i = 0; i < 5 && !(await dock().locator(".tl-pill").allInnerTexts()).join(",").includes("Export"); i++) { await dbutton("Earlier run").click(); await wait(150); }
+await until(async () => (await dock().locator(".tl-pill").allInnerTexts()).join(",").includes("Export 14 pages"), "an earlier run: the export, with its pages");
+{
+  const pills = await dock().locator(".tl-pill").allInnerTexts();
+  ok(["Check", "Rebuild the React version", "Commit", "Deploy"].every((x) => pills.includes(x)), `each step a pill in its system's lane (${pills.join(" | ")})`);
+  ok((await dock().locator(".tl-join").innerText()) === "2/2", "the deploy waits for the check and the export: a join counts them in, 2/2");
+  ok((await dock().locator(".tl-links path.wait").count()) >= 2, "lanes waiting their turn are dashed");
+  ok((await dock().locator(".tl-lane.k-design .tl-pill").count()) === 2 && (await dock().locator(".tl-lane.k-host .tl-pill").count()) === 1, "Framer checks and exports; GitHub Pages deploys");
+  ok(/Shipped/.test(await dock().locator(".what").innerText()), "the run shipped");
+  ok((await dock().locator(".lg").count()) === 3 && /0:\d\d/.test(await dock().locator(".tl-ft").innerText()), "its foot: time per system");
+}
+await dbutton("Replay").click();
+await until(async () => (await dbutton("Pause").count()) === 1 && (await dock().locator(".tl-now").count()) === 1, "Replay plays the run back with a now line, and can pause");
+await until(async () => (await dbutton("Replay").count()) === 1, "and comes to rest at the end", 12000);
+await dbutton("Activity").click();
+await until(async () => (await page.evaluate(() => document.body.dataset.timeline)) === "activity" && /last 6 hours/.test(await dock().locator(".what").innerText()), "Activity: the last six hours");
+ok((await dock().locator(".tl-mark-l").allInnerTexts()).some((t) => t.startsWith("Synced")) && (await dock().locator(".tl-mark-l").allInnerTexts()).includes("Deployed"), "syncs and deploys as moments on their lanes");
+ok((await dock().locator(".tl-mark.q").count()) >= 2, "quiet checks as small dots");
+ok(/1 deploy/.test(await dock().locator(".tl-ft").innerText()), "and what each system did, counted");
+ok(await page.evaluate(() => { const d = document.querySelector(".tl-dock").getBoundingClientRect(); return [...document.querySelectorAll(".tl-hd *, .tl-ft *")].every((el) => { const r = el.getBoundingClientRect(); return !r.width || (r.left >= d.left - 0.5 && r.right <= d.right + 0.5); }); }), "nothing in its head or foot spills out");
+await page.keyboard.press("Escape");
+await until(async () => (await dock().count()) === 0 && (await panelView()) === "overview", "Escape closes the timeline first; the panel stays");
 await openSection("Pages");
 await until(async () => (await panel().locator('a[href="https://issei-en.com/about/"]').count()) === 1, "Pages links every exported page on the live site");
 await until(async () => (await panelText()).includes("CMS collections") && (await panelText()).includes("212"), "with its CMS collections and files");
