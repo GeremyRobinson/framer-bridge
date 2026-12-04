@@ -136,7 +136,7 @@ export function Choose({ ui, nav, g, phone }) {
         const url = addSite(typed), id = `f:${url}`;
         if (from) addWire(from.id, id);
         record({ label: `Added ${host(url)}`, undo: () => { removeSite(url); if (from) removeWire(from.id, id); }, redo: () => { addSite(url); if (from) addWire(from.id, id); } });
-        return nav.block(id);
+        return nav.block(id, true);
       }
       if (kind === "domain") {
         const p = S.projects.get(from.project);
@@ -144,7 +144,7 @@ export function Choose({ ui, nav, g, phone }) {
         const config = await addDomains(p, [normalizeDomain(typed)]);
         setProject(p.full, config);
         say(onVercel(p) && !hasVercelToken() ? "Saved. Also add it in the project's Domains on Vercel." : `Added ${normalizeDomain(typed)}`);
-        return nav.block(`d:${p.full}:${normalizeDomain(typed)}`);
+        return nav.block(`d:${p.full}:${normalizeDomain(typed)}`, true);
       }
     } catch (e) { setErr(kind === "domain" ? domainError(e) : e.message); setBusy(false); }
   };

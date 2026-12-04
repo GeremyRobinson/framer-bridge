@@ -244,13 +244,14 @@ svg { display: block; }
 .p-row > .k { min-width: 0; display: flex; flex-direction: column; flex: 1 1 auto; }
 .p-row > .k > .clip { display: flex; align-items: center; gap: 8px; }
 .p-row > .k .s { color: var(--muted); font-size: var(--t-s); line-height: var(--t-s-lh); overflow-wrap: anywhere; }
-.p-row > .v { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: right; flex: 0 1 auto; white-space: nowrap; }
+.p-row > .v { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 70%; text-align: right; flex: none; white-space: nowrap; }
+.p-row > .v > .clip { min-width: 0; }
 .p-row.two > .v { min-height: 20px; }
 .p-row.err > .v { color: var(--err); }
 .p-row a, .p-row .go { color: inherit; text-decoration: none; }
 .p-row .go { border: 0; padding: 0; background: none; text-align: left; font: inherit; }
 .p-row a:hover, .p-row .go:hover { text-decoration: underline; }
-.p-row > .v > .btn { margin-right: -4px; }
+.p-row > .v > .btn { margin-right: 0; }
 /* Doorway: a row that opens a section. */
 .p-row.door { width: calc(100% + 16px); border: 0; background: none; text-align: left; color: var(--ink); }
 .p-row.door:hover { background: var(--inset); }

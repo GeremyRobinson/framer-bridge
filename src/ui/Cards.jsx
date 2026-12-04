@@ -16,6 +16,7 @@ import { I, kindIcon } from "./icons.jsx";
 const agoW = (iso) => { const s = short(iso); return s === "–" ? "–" : s === "now" ? "Just now" : `${s} ago`; };
 const inMin = () => { const m = Math.max(1, Math.round((nextCheck() - Date.now()) / 60000)); return `in ${m}m`; };
 const minsSecs = (s) => clock(s || 0).replace(/^0(?=\d)/, "");
+const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 const AXIS = [`${DAYS} days ago`, "Today"];
 
 function framerFace(b) {
@@ -105,8 +106,15 @@ function supabaseFace(b) {
       <Insets>
         <Inset rows={[["Project", b.name], s?.health?.region && ["Region", s.health.region]]} />
         {down && <Inset err note={`${b.words}. ${b.impact || "Anything that reads or writes its data stops until it's back."}`} />}
-        {b.size !== "s" && u && <Inset rows={[["Active this week", String(u.active7)], ["New this week", String(u.new7)], db && ["Database", db.note, null, <Meter value={db.meter} />]]} />}
-        {b.size !== "s" && uses.length > 1 && <Inset label="Used for" rows={uses.filter((r) => r.key !== "db").map((r) => [r.title, r.note, r.bad ? "busy" : null])} />}
+        {b.size !== "s" && u && <Inset rows={[["Active this week", String(u.active7)], ["New this week", String(u.new7)], db && ["Database", mb(u.dbBytes), null, <Meter value={db.meter} />]]} />}
+        {b.size !== "s" && u && uses.length > 1 && <Inset label="Used for" rows={[
+          u.users > 0 && ["Sign-in", `${u.active7} this week`],
+          u.realtime > 0 && ["Live updates", `${u.realtime} table${u.realtime === 1 ? "" : "s"}`],
+          u.jobs && ["Jobs", u.jobs.ran ? `${u.jobs.ok} of ${u.jobs.ran} ran today` : "None ran today", u.jobs.ran > u.jobs.ok ? "busy" : null],
+          u.functions > 0 && ["Functions", String(u.functions)],
+          u.edge > 0 && ["Edge functions", String(u.edge)],
+          u.buckets > 0 && ["Storage", `${u.buckets} bucket${u.buckets === 1 ? "" : "s"}`],
+        ]} />}
         {b.size === "l" && u?.daily && !down && <Chart spark={u.daily} axis={[`${u.daily.length} days ago`, String(u.users)]} />}
       </Insets>
     ),

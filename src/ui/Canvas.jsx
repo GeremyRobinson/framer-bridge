@@ -173,7 +173,7 @@ export function Canvas({ g, ui, nav, out }) {
     const k = Math.min(Math.max(viewRef.current.k, 0.85), 1, (W - 40) / (w + 80), (H - 200) / (h + 40));
     touched.current = true;
     setFlying(true);
-    setView({ k, x: Math.round(W / 2 - (p.x + w / 2) * k), y: Math.round(Math.max(TOP + 40, H / 2 - (p.y + h / 2) * k)) });
+    setView({ k, x: Math.round(W / 2 - (p.x + w / 2) * k), y: Math.round(Math.max(TOP + 16 - p.y * k, H / 2 - (p.y + h / 2) * k)) });
     setTimeout(() => setFlying(false), 750);
   }, [pos, g, ui.sel]);
   useEffect(() => { if (ui.fly && ui.sel) flyTo(ui.sel); }, [ui.fly]);
