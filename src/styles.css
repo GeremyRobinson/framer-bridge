@@ -428,8 +428,8 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 .signin .cn.tl { top: 12px; left: 12px; } .signin .cn.tr { top: 12px; right: 12px; }
 .signin .cn.bl { bottom: 12px; left: 12px; } .signin .cn.br { bottom: 12px; right: 12px; }
 .br-top { display: flex; align-items: center; gap: 12px; }
-.br-mark { width: 40px; height: 40px; border-radius: 11px; background: var(--ink); color: var(--card); display: grid; place-items: center; flex: none; }
-.br-mark .bmark { width: 24px; height: 24px; }
+.br-mark { color: var(--ink); flex: none; }
+.br-mark .bmark { width: 32px; height: 32px; }
 .br-top .title { font-size: var(--t-m); }
 .br-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 24px 0 0; }
 .br-step { display: flex; flex-direction: column; align-items: center; gap: 6px; }

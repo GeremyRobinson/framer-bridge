@@ -11,7 +11,7 @@ import { gh, friendly } from "../lib/github.js";
 import { addDomains, framerDomain, hasVercelToken, domainError, vercelApi } from "../lib/domains.js";
 import { KINDS } from "../lib/graph.js";
 import { ClaudeNew } from "./aiViews.jsx";
-import { Mark, Steps } from "./brand.jsx";
+import { Mark } from "./brand.jsx";
 import { host, normalizeDomain, suggestName } from "../lib/format.js";
 import { Spin, Dot, Btn, Actions, Inline, Group, Rows, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Search, Tile, Note, Err, View, Head, useSteps } from "./masters.jsx";
 import { I } from "./icons.jsx";
@@ -32,7 +32,7 @@ const RunHead = ({ title, state, nav }) => (
 /** The corners of a branded card: four small squares, like crop marks. */
 const Corners = () => <>{["tl", "tr", "bl", "br"].map((c) => <i key={c} className={`cn ${c}`} aria-hidden="true" />)}</>;
 
-/** The sign-in: the mark, its four steps (the dots arriving one by one), a line, one button. */
+/** The sign-in: the mark and the name, a line, one button. */
 export function SignIn() {
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
@@ -50,7 +50,6 @@ export function SignIn() {
         <span className="br-mark"><Mark /></span>
         <div><p className="title">Bridge</p><p className="s mu">Sites, code and hosting, together</p></div>
       </div>
-      <Steps />
       <p className="si-lede">Your sites, code, hosting, data and Claude on one canvas, kept in sync.</p>
       {useToken ? (
         <>
