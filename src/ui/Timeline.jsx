@@ -5,7 +5,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { S } from "../lib/bridge.js";
-import { syncSpec, activitySpec, perSystem, doing, mmss } from "../lib/timeline.js";
+import { syncSpec, activitySpec, aiSpec, perSystem, doing, mmss } from "../lib/timeline.js";
+import { allRuns, runTitle, runSecs, runState, week } from "../lib/ai.js";
 import { dayFmt, ago } from "../lib/format.js";
 import { Dot, Spin, Seg, Round, useNow } from "./masters.jsx";
 import { I } from "./icons.jsx";
@@ -76,13 +77,19 @@ export function Track({ spec, now, width }) {
                 </span>
               );
             })}
-            {spec.items.filter((it) => it.lane === i && shown(it.s)).map((it, k) => {
+            {spec.items.filter((it) => it.lane === i && shown(it.s)).sort((a, b) => a.s - b.s).map((it, k, all) => {
               const e = upto(it.e), run = (live && (it.e == null || it.e > now)) || (it.e == null && spec.running), w = Math.max(6, x(e) - x(it.s));
               const took = it.e != null ? mmss(it.e - it.s) : null;
+              // Too short for its words: they go beside it, as far as the next pill.
+              const fits = w >= it.label.length * 6.4 + 18;
+              const room = (all[k + 1] ? x(all[k + 1].s) : W + PAD_R) - (x(it.s) + w) - 12;
               return (
-                <span key={k} className={`tl-pill${run ? " run" : ""}${w < 40 ? " tight" : ""}${!run && it.o === "err" ? " fail" : ""}`} style={{ left: x(it.s), width: w }}
-                  title={`${it.label}${took ? ` · ${took}` : ""}`} aria-label={`${ln.name}: ${it.label}${took ? `, ${took}` : run ? ", running" : ""}`}>
-                  {w > 22 ? it.label : ""}{!run && it.o && w > 90 && <i className={`o ${it.o}`} />}
+                <span key={k}>
+                  <span className={`tl-pill${run ? " run" : ""}${w < 40 ? " tight" : ""}${!run && it.o === "err" ? " fail" : ""}`} style={{ left: x(it.s), width: w }}
+                    title={`${it.label}${took ? ` · ${took}` : ""}`} aria-label={`${ln.name}: ${it.label}${took ? `, ${took}` : run ? ", running" : ""}`}>
+                    {fits || room < 40 ? (w > 56 ? it.label : "") : ""}{!run && it.o && w > 90 && <i className={`o ${it.o}`} />}
+                  </span>
+                  {!fits && room >= 40 && <span className={`tl-beside${!run && it.o === "err" ? " err" : ""}`} style={{ left: x(it.s) + w + 6, maxWidth: room }}>{it.label}</span>}
                 </span>
               );
             })}
@@ -97,6 +104,68 @@ export function Track({ spec, now, width }) {
       </div>
       {nowX != null && <div className="tl-now" style={{ left: PAD_L + nowX }}><span>now</span></div>}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ the dock
+
+/** The toolbar sits above the dock: --dock-h is the dock's height. */
+function useDockHeight(on) {
+  const dock = useRef(null);
+  useLayoutEffect(() => {
+    const el = dock.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", `${el.offsetHeight + 12}px`));
+    ro.observe(el);
+    return () => { ro.disconnect(); document.documentElement.style.removeProperty("--dock-h"); };
+  }, [on]);
+  return dock;
+}
+
+/** The dock, over the bottom of the canvas: a site's timelines, or Claude's. */
+export function TimelineDock(props) {
+  return props.ui.timeline?.tab === "ai" ? <AiDock {...props} /> : <SiteDock {...props} />;
+}
+
+/** What each Claude account did: a lane each, a pill per run; this week below. */
+function AiDock({ nav }) {
+  const wall = useNow(1000);
+  const [ref, width] = useWidth();
+  const dock = useDockHeight(true);
+  const accounts = allRuns();
+  useLayoutEffect(() => { const el = ref.current; if (el) el.scrollLeft = el.scrollWidth; }, [width]);
+  const spec = aiSpec(accounts, wall);
+  const busy = accounts.map(({ a, d }) => ({ a, r: d?.runs?.find((r) => r.status !== "completed") })).find((x) => x.r);
+  return (
+    <section className="tl-dock k-ai" ref={dock} aria-label="Claude timeline">
+      <div className="tl-hd">
+        <div className="what">
+          <span className="ic">{I.claude}</span><span className="title clip">Claude</span>
+          {busy ? <Spin /> : <Dot st={accounts.some(({ d }) => d?.runs?.[0] && runState(d.runs[0]) === "err") ? "err" : "ok"} />}
+          <span className="mu clip">{busy ? `${busy.a.name} is on ${runTitle(busy.r)}` : `Last ${spec.words}`}</span>
+        </div>
+        {busy && <span className="clock">{mmss(runSecs(busy.r))}<span className="mu">so far</span></span>}
+        <Round className="tl-x" label="Close timeline" onClick={nav.closeTimeline}>{I.x}</Round>
+      </div>
+      <div className="tl-scroll" ref={ref}>
+        {accounts.length ? <Track spec={spec} now={null} width={width} /> : <p className="tl-empty mu">Add a Claude block, and its runs show here.</p>}
+      </div>
+      <div className="tl-ft">
+        <div className="hd"><span className="title">This week</span><span className="s mu">What GitHub reports. Tokens, and how much of each plan is left, aren't reported to GitHub, so they aren't shown.</span></div>
+        <div className="usage k-ai">
+          <div className="h">Account</div><div className="h wkc">Runs per day</div><div className="h n">Runs</div><div className="h n">Time</div>
+          {accounts.map(({ a, d }) => {
+            const w = week(d?.runs || [], wall), max = Math.max(1, ...w.per);
+            return [
+              <div key={`${a.id}n`}><span className="ic">{I.claude}</span><span className="clip">{a.name}</span></div>,
+              <div key={`${a.id}w`} className="wkc"><span className="wk">{w.per.map((v, k) => <i key={k} className={v ? "" : "z"} style={{ height: `${v ? Math.max(15, (v / max) * 100) : 10}%` }} title={`${v} run${v === 1 ? "" : "s"}`} />)}</span></div>,
+              <div key={`${a.id}r`} className="n">{w.n}</div>,
+              <div key={`${a.id}t`} className="n">{mmss(w.secs)}</div>,
+            ];
+          })}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -156,23 +225,15 @@ function ActivityFoot({ spec }) {
   );
 }
 
-/** The dock: a site's timelines, over the bottom of the canvas. */
-export function TimelineDock({ ui, nav }) {
+/** A site's timelines, in the dock. */
+function SiteDock({ ui, nav }) {
   const full = ui.timeline?.full;
   const p = S.projects.get(full);
   const tab = ui.timeline?.tab || "sync";
   const [pick, setPick] = useState(0); // which run: 0 is the latest
   const wall = useNow(250);
   const [ref, width] = useWidth();
-  const dock = useRef(null);
-  // The toolbar sits above the dock.
-  useLayoutEffect(() => {
-    const el = dock.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", `${el.offsetHeight + 12}px`));
-    ro.observe(el);
-    return () => { ro.disconnect(); document.documentElement.style.removeProperty("--dock-h"); };
-  }, [!!p]);
+  const dock = useDockHeight(!!p);
   const runs = p?.runs || [];
   const i = Math.min(pick, Math.max(0, runs.length - 1));
   const run = runs[i];

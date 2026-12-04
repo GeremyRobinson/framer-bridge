@@ -7,6 +7,7 @@ import { loadRepo, loadSupabase, hasSupabaseToken } from "./lib/systems.js";
 import { checkDomain } from "./lib/domains.js";
 import { graph, domainChecks, meaning } from "./lib/graph.js";
 import { record, undo, redo } from "./lib/undo.js";
+import { loadAccount } from "./lib/ai.js";
 
 const checking = new Set();
 import { Island } from "./ui/Island.jsx";
@@ -58,6 +59,21 @@ export function App() {
     for (const b of g.blocks.values()) if (b.type === "repo" && !S.repoInfo.has(b.full)) loadRepo(b.full);
     if (hasSupabaseToken()) for (const d of S.data) if (!S.supa.has(d.ref)) loadSupabase(d.ref, { usage: true });
   }, [g]);
+  // Claude accounts: their runs, read once, then every minute (every 30 seconds while one works).
+  useEffect(() => {
+    if (S.phase !== "in") return;
+    for (const a of S.ai) if (!S.aiRuns.has(a.id)) { S.aiRuns.set(a.id, null); loadAccount(a).catch(() => S.aiRuns.delete(a.id)); }
+  }, [g]);
+  useEffect(() => {
+    if (S.phase !== "in") return;
+    const t = setInterval(() => {
+      for (const a of S.ai) {
+        const d = S.aiRuns.get(a.id);
+        if (d && Date.now() - d.at >= (d.runs.some((r) => r.status !== "completed") ? 30000 : 60000) - 1000) loadAccount(a).catch(() => {});
+      }
+    }, 30000);
+    return () => clearInterval(t);
+  }, [S.phase]);
   // Just back from GitHub: offer Vercel once.
   useEffect(() => { if (S.phase === "in" && S.fresh) { S.fresh = false; setUi((u) => ({ ...u, view: "welcome" })); } }, [version]);
 
@@ -76,6 +92,8 @@ export function App() {
       /** A site's timeline in the dock: "sync" or "activity". On a phone it takes the panel's place. */
       timeline: (full, tab = "sync") => setUi((u) => ({ ...u, view: "pill", pending: null, timeline: { full, tab }, ...(matchMedia("(max-width: 600px)").matches ? { panel: null, sel: null, section: null } : {}) })),
       closeTimeline: () => set({ timeline: null }),
+      /** The repository a Claude block's Repositories section starts on. */
+      aiRepo: (full) => set({ aiRepo: full }),
       /** Close the side panel. */
       closePanel: () => set({ panel: null, sel: null, section: null }),
       /** Both: a tap on empty canvas. */
@@ -84,7 +102,7 @@ export function App() {
       homeSection: (which) => set({ view: "pill", pending: null, panel: which === "connections" ? "account" : which, sel: null, section: null }),
       to: (view, extra = {}) => set({ view, ...extra }),
       /** Open a block in the panel. fly: bring it into view beside the panel. */
-      block: (id, fly = false) => set({ view: "pill", pending: null, panel: "block", sel: id, section: null, ...(fly ? { fly: Math.random() } : {}) }),
+      block: (id, fly = false) => set({ view: "pill", pending: null, panel: "block", sel: id, section: null, aiRepo: null, ...(fly ? { fly: Math.random() } : {}) }),
       /** One of the block's sections, in the panel. */
       section: (section) => set({ section }),
       /** Back from a section to the block's overview. */
@@ -104,6 +122,8 @@ export function App() {
         const m = meaning(a, b);
         if (m === "sync") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
         else if (m === "copy") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
+        // Claude onto a repository: add the account there, in its panel (the key is asked for).
+        else if (m === "ai") set({ view: "pill", pending: null, panel: "block", sel: a.id, section: "repos", aiRepo: b.full });
         else {
           addWire(a.id, b.id);
           record({ label: `Connected ${a.name} to ${b.name}`, undo: () => removeWire(a.id, b.id), redo: () => addWire(a.id, b.id) });

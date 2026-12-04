@@ -8,6 +8,7 @@ import { S } from "../lib/bridge.js";
 import { KINDS, outcome } from "../lib/graph.js";
 import { pub, onVercel, liveUrl } from "../lib/status.js";
 import { supaUses, DAYS, perDay } from "../lib/systems.js";
+import { runTitle, runSecs, runState, week } from "../lib/ai.js";
 import { short, host, secs, clock, nextCheck } from "../lib/format.js";
 import { Card, Compact, CardFig, Insets, Inset, LastRun, Chart, Meter, Ic } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
@@ -121,7 +122,24 @@ function supabaseFace(b) {
   };
 }
 
-const FACES = { framer: framerFace, pages: hostFace, vercel: hostFace, supabase: supabaseFace };
+function claudeFace(b) {
+  const a = b.acc, d = b.d, last = d?.runs?.[0], w = d && week(d.runs);
+  const noKey = d?.repos?.some((r) => r.hasKey === false);
+  const stat = !d && a.repos.length ? ["Loading", "busy"] : b.busy ? [`On ${runTitle(b.busy).replace(/^(#\d+).*/, "$1")}`, "busy"] : b.paused ? ["Paused", "idle"] : last && runState(last) === "err" ? ["Last run failed", "err"] : !a.repos.length ? ["Not in a repository", "idle"] : null;
+  return {
+    stat,
+    fig: b.size !== "s" && w && <CardFig value={String(w.n)} note={`run${w.n === 1 ? "" : "s"} this week${w.n ? `, ${minsSecs(w.secs)} of work` : ""}`} />,
+    body: (
+      <Insets>
+        <Inset rows={[["Answers", a.trigger], ["Repositories", String(a.repos.length)]]} />
+        {noKey && <Inset err note="A repository is missing its key. Add it in Repositories." />}
+        {b.size !== "s" && last && <Inset label="Last run" rows={[["On", runTitle(last)], ["When", b.busy ? "Now" : agoW(last.run_started_at || last.created_at), runState(last)], ["Took", `${minsSecs(runSecs(last))}${b.busy ? " so far" : ""}`]]} />}
+      </Insets>
+    ),
+  };
+}
+
+const FACES = { claude: claudeFace, framer: framerFace, pages: hostFace, vercel: hostFace, supabase: supabaseFace };
 
 /**
  * The card for block b. sel: selected (its panel is open). extra: the canvas's classes

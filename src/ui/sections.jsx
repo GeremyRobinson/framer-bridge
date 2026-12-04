@@ -18,6 +18,8 @@ import { store } from "../lib/store.js";
 import { Dot, Btn, Actions, Link, Inline, Props, PropText, PropValue, PropSelect, PropSeg, Note, Err, Stat, Group, Rows, Figures, Chart, Sw, useNow } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
 import { record } from "../lib/undo.js";
+import { claudePlan } from "./aiViews.jsx";
+import { removeAccount, restoreAccount } from "../lib/ai.js";
 
 // ------------------------------------------------------------------ words and numbers
 
@@ -81,7 +83,8 @@ function CanvasSection({ b, g, nav }) {
   const d = b.type === "supabase" && S.data.find((x) => x.ref === b.ref);
   const [rm, back] = b.type === "framer" && b.loose ? [() => removeSite(b.url), () => addSite(b.url)]
     : b.type === "repo" && b.loose ? [() => removeRepoSource(b.full), () => addRepoSource(b.full)]
-    : d ? [() => removeData(b.ref), () => { addData(d); setImpact(d.ref, d.impact || ""); loadSupabase(d.ref, { usage: true }); }] : [];
+    : d ? [() => removeData(b.ref), () => { addData(d); setImpact(d.ref, d.impact || ""); loadSupabase(d.ref, { usage: true }); }]
+    : b.type === "claude" && !b.acc.repos.length ? [() => removeAccount(b.acc.id), () => restoreAccount(b.acc)] : [];
   // Its drawn cables go with it, and come back with it.
   const remove = rm && (() => undoable(`Removed ${b.name}`, () => { rm(); wires.forEach((w) => removeWire(w.from, w.to)); }, () => { back(); wires.forEach((w) => addWire(w.from, w.to)); }));
   return (
@@ -95,6 +98,7 @@ function CanvasSection({ b, g, nav }) {
       <Group label="Connected" end={n_(rows.length, "cable")}>
         <Rows items={rows} empty="Nothing yet. Drag its port to another block to connect them." />
       </Group>
+      {b.type === "claude" && b.acc.repos.length > 0 && <Note>To remove it, take it out of its repositories first.</Note>}
       {remove && <Actions><Btn quiet onClick={() => { remove(); nav.close(); }}>Remove block</Btn></Actions>}
     </>
   );
@@ -1152,7 +1156,8 @@ export function plan(b, g, nav) {
     : b.type === "repo" ? (b.project ? siteRepoPlan : repoPlan)
     : b.type === "vercel" || b.type === "pages" ? hostPlan
     : b.type === "domain" ? domainPlan
-    : b.type === "supabase" ? supabasePlan : null;
+    : b.type === "supabase" ? supabasePlan
+    : b.type === "claude" ? (b2, g2, nav2) => claudePlan(b2, g2, nav2, canvasDoor) : null;
   const r = f ? f(b, g, nav) : { actions: [], doors: [] };
   return { figs: r.figs || null, actions: r.actions, doors: r.doors.filter(Boolean) };
 }

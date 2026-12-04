@@ -10,6 +10,7 @@ import { connectSite, createLink, checkLink } from "../lib/actions.js";
 import { gh, friendly } from "../lib/github.js";
 import { addDomains, framerDomain, hasVercelToken, domainError, vercelApi } from "../lib/domains.js";
 import { KINDS } from "../lib/graph.js";
+import { ClaudeNew } from "./aiViews.jsx";
 import { host, normalizeDomain, suggestName } from "../lib/format.js";
 import { Spin, Dot, Btn, Actions, Inline, Group, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Search, Tile, Note, Err, View, Head, useSteps } from "./masters.jsx";
 import { I } from "./icons.jsx";
@@ -78,12 +79,13 @@ export function Welcome({ nav }) {
 
 // ------------------------------------------------------------------ making a new block
 
-const KIND_ORDER = ["framer", "repo", "vercel", "supabase", "domain"];
+const KIND_ORDER = ["framer", "repo", "vercel", "supabase", "claude", "domain"];
 /** What a new block can be, given what its cable comes from. */
 export function allowedFor(from) {
-  const any = ["framer", "repo", "supabase"];
+  const any = ["framer", "repo", "supabase", "claude"];
   if (from?.type === "pages" || from?.type === "vercel") return from.project ? ["domain", ...any] : any;
   if (from?.type === "framer") return ["repo", "framer", "supabase"];
+  if (from?.type === "claude") return ["repo"];
   return any;
 }
 
@@ -116,6 +118,13 @@ export function Choose({ ui, nav, g, phone }) {
       </View>
     );
   }
+  if (kind === "claude") {
+    return (
+      <View head={<BackHead title="Claude" note={from ? `For ${from.name}` : "New block"} onBack={back} nav={nav} />}>
+        <ClaudeNew nav={nav} from={from} />
+      </View>
+    );
+  }
   const query = q.trim().toLowerCase();
   const fromSite = from?.type === "framer";
   // A Framer site connects to a repository that isn't a site yet; a repository copies into any other.
@@ -123,6 +132,8 @@ export function Choose({ ui, nav, g, phone }) {
   const pickRepo = (full, isNew = false) => {
     if (fromSite) return nav.to("setup", { setup: { framerUrl: from.url, full, isNew } });
     if (from?.type === "repo") return nav.to("link", { link: { src: from.full, dest: full, isNew } });
+    // From a Claude block: add that account to the repository, in its panel.
+    if (from?.type === "claude") { nav.block(from.id); nav.section("repos"); nav.aiRepo(full); return; }
     const fresh = !S.looseRepos.includes(full);
     addRepoSource(full);
     if (from) addWire(from.id, `r:${full}`);

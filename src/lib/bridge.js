@@ -37,6 +37,10 @@ export const S = {
   wires: systems.wires || [],
   /** Block id -> "s" | "m" | "l", where it was changed from the default. */
   sizes: systems.sizes || {},
+  /** Claude accounts on the canvas: [{ id, name, trigger, repos }] (ai.js). */
+  ai: systems.ai || [],
+  /** Account id -> its runs, per repository (ai.js loadAccount). */
+  aiRuns: new Map(),
   /** full_name -> what the repository is (systems.js loadRepo). */
   repoInfo: new Map(),
   /** Supabase ref -> health and usage (systems.js loadSupabase). */
@@ -115,11 +119,12 @@ export async function signOut() {
 // ------------------------------------------------------------------ sites added on the canvas
 
 let pushTimer;
-const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes });
+const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai });
+export const saveSystems = () => saveSites();
 function saveSites() {
   store.set(SITES_KEY, JSON.stringify(S.looseSites));
   store.set(REPO_SOURCES_KEY, JSON.stringify(S.looseRepos));
-  store.set(SYSTEMS_KEY, JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes }));
+  store.set(SYSTEMS_KEY, JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai }));
   changed();
   if (!S.accountId) return;
   clearTimeout(pushTimer);
@@ -137,12 +142,15 @@ async function pullSettings() {
     for (const d of S.data) if (!data.some((x) => x.ref === d.ref)) data.push(d);
     const wires = [...(remote.wires || [])];
     for (const w of S.wires) if (!wires.some((x) => x.from === w.from && x.to === w.to)) wires.push(w);
+    const ai = [...(remote.ai || [])];
+    for (const a of S.ai) if (!ai.some((x) => x.id === a.id)) ai.push(a);
     const more = sites.length !== (remote.sites || []).length || repos.length !== (remote.repos || []).length
-      || data.length !== (remote.data || []).length || wires.length !== (remote.wires || []).length;
+      || data.length !== (remote.data || []).length || wires.length !== (remote.wires || []).length || ai.length !== (remote.ai || []).length;
     S.looseSites = sites;
     S.looseRepos = repos;
     S.data = data;
     S.wires = wires;
+    S.ai = ai;
     S.sizes = { ...S.sizes, ...(remote.sizes || {}) };
     if (more) saveSites(); else changed();
   } catch (err) {

@@ -95,7 +95,7 @@ export function Home({ g, nav, phone }) {
 
 const KIND_NOTE = {
   framer: "A published site", repo: "A repository", vercel: "Hosting, from its repository",
-  supabase: "Data and sign-in", domain: "An address", pages: "Hosting",
+  supabase: "Data and sign-in", claude: "A Claude account, answering in your repositories", domain: "An address", pages: "Hosting",
 };
 /** The kinds a new block can be: picking one continues into its step. */
 export function Kinds({ kinds, from, nav, onPick }) {

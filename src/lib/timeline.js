@@ -5,6 +5,7 @@
 
 import { model, onVercel, liveUrl } from "./status.js";
 import { host } from "./format.js";
+import { runTitle, runState } from "./ai.js";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
@@ -147,3 +148,33 @@ export function activitySpec(p, hours = 6, nowMs = Date.now()) {
   return { t0: -hours * 60, t1: 0, nowAt: 0, ticks, lanes, items: [], waits: [], joins: [], marks, from: p.runs?.length >= 12 && from > -hours * 60 ? from : null };
 }
 
+
+// ------------------------------------------------------------------ Claude's runs
+
+
+const WINDOWS = [[120, "2 hours"], [180, "3 hours"], [360, "6 hours"], [1440, "24 hours"], [10080, "7 days"]];
+/**
+ * Every Claude account as a lane, each run a pill as long as it took. The window is the
+ * shortest that holds the latest five runs. Times in minutes before now.
+ */
+export function aiSpec(accounts, nowMs = Date.now()) {
+  const ago = (iso) => (ms(iso) - nowMs) / 60000;
+  const all = accounts.flatMap(({ d }) => d?.runs || []);
+  const latest = all.map((r) => ago(r.run_started_at || r.created_at)).sort((a, b) => b - a).slice(0, 5);
+  const oldest = latest.length ? latest[latest.length - 1] : 0;
+  const [span, words] = WINDOWS.find(([m]) => -oldest * 1.04 <= m) || WINDOWS[WINDOWS.length - 1];
+  const items = [];
+  accounts.forEach(({ d }, lane) => {
+    for (const r of d?.runs || []) {
+      const s = ago(r.run_started_at || r.created_at);
+      if (s < -span) continue;
+      const st = runState(r);
+      items.push({ lane, s, e: st === "busy" ? null : Math.min(0, Math.max(s + span / 400, ago(r.updated_at))), label: runTitle(r), o: st || null, run: r });
+    }
+  });
+  const step = span <= 180 ? 30 : span <= 360 ? 60 : span <= 1440 ? 240 : 1440;
+  const ticks = [];
+  for (let t = -span; t < 0; t += step) ticks.push([t, step >= 1440 ? `−${-t / 1440}d` : t % 60 ? `−${Math.floor(-t / 60) ? `${Math.floor(-t / 60)}h ` : ""}${-t % 60}m` : `−${-t / 60}h`]);
+  const lanes = accounts.map(({ a }) => ({ key: a.id, cat: "ai", icon: "claude", name: a.name, note: a.trigger }));
+  return { t0: -span, t1: 0, nowAt: 0, ticks, lanes, items, waits: [], joins: [], marks: [], end: 0, running: items.some((i) => i.e == null), words };
+}

@@ -243,6 +243,34 @@ A site's repository's Sync section shows four steps:
 Green is done, pulsing amber is working, grey is nothing to do, red needs attention.
 A failed export never replaces the live site: the last good version stays up.
 
+## Claude accounts
+
+A **Claude** block (clay) is one Claude account, such as one on Ultra and one on Pro. Each
+answers its own phrase (`@claude`, `@claude-pro`) in the issues and pull requests of the
+repositories it's joined to, through Claude Code's GitHub Action
+(`anthropics/claude-code-action@v1`). Add one with **+ → Claude**, then drag its port to a
+repository (or use Repositories in its panel):
+
+- Bridge commits `.github/workflows/claude-<account>.yml` to the repository, with the
+  account's own phrase and its own secret, `CLAUDE_CODE_OAUTH_TOKEN_<ACCOUNT>`.
+- The key is the one `claude setup-token` prints, run while signed in to that account.
+  Bridge seals it in the browser with the repository's public key and stores it as that
+  secret. Bridge never keeps it, and it's never written into the repository.
+- The Claude GitHub app, installed once per repository, posts the answers. It's the same
+  app for every account, which is how two accounts work in one repository.
+- GitHub's workflow conditions can't match whole words, so when one phrase starts with
+  another (`@claude`, `@claude-pro`), the shorter one's workflow skips comments that
+  mention the longer one.
+
+Its panel: Repositories (each one, whether its key is there, Remove; add or update with a
+new key), Runs (each issue or pull request it worked on, how long it took, Re-run for a
+failed one), Settings (its name and phrase, which are rewritten into every repository;
+answers in a comment; anyone who can push can ask; the key is an encrypted secret),
+Timeline, Re-run last, and Pause, which turns its workflow off in every repository.
+Its timeline has a lane per account with a pill per run, and This week: runs per day,
+runs and time. GitHub doesn't get token counts or how much of a plan is left, so Bridge
+doesn't show them.
+
 ## Limits
 
 - Anything that runs on Framer's servers doesn't work in the copy: forms,

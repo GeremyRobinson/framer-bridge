@@ -242,10 +242,10 @@ ok(/\d:\d\d\s*\/ 1:00/.test(await dock().locator(".clock").innerText()), "and ho
   await until(async () => (await page.locator(".toolbar").boundingBox()).y + 40 <= (await dock().boundingBox()).y, "and the toolbar moves up above it");
 }
 // Two syncs were started above; step back to the one that shipped.
-for (let i = 0; i < 5 && !(await dock().locator(".tl-pill").allInnerTexts()).join(",").includes("Export"); i++) { await dbutton("Earlier run").click(); await wait(150); }
-await until(async () => (await dock().locator(".tl-pill").allInnerTexts()).join(",").includes("Export 14 pages"), "an earlier run: the export, with its pages");
+for (let i = 0; i < 5 && !(await dock().locator(".tl-pill, .tl-beside").allInnerTexts()).join(",").includes("Export"); i++) { await dbutton("Earlier run").click(); await wait(150); }
+await until(async () => (await dock().locator(".tl-pill, .tl-beside").allInnerTexts()).join(",").includes("Export 14 pages"), "an earlier run: the export, with its pages");
 {
-  const pills = await dock().locator(".tl-pill").allInnerTexts();
+  const pills = await dock().locator(".tl-pill, .tl-beside").allInnerTexts();
   ok(["Check", "Rebuild the React version", "Commit", "Deploy"].every((x) => pills.includes(x)), `each step a pill in its system's lane (${pills.join(" | ")})`);
   ok((await dock().locator(".tl-join").innerText()) === "2/2", "the deploy waits for the check and the export: a join counts them in, 2/2");
   ok((await dock().locator(".tl-links path.wait").count()) >= 2, "lanes waiting their turn are dashed");
@@ -703,6 +703,89 @@ await panel().getByRole("button", { name: "Forget" }).first().click();
 await until(async () => (await panel().locator('input[name="vercel-token"]').count()) === 1, "the Vercel token can be forgotten again");
 await closeAll();
 
+console.log("Claude accounts");
+await newBlock("Claude");
+await until(async () => (await bar().locator('input[name="claude-trigger"]').inputValue()) === "@claude" && (await bar().locator('input[name="claude-name"]').inputValue()) === "Claude · Ultra", "a new Claude block starts as Ultra, answering @claude");
+await button("Add").click();
+await until(async () => (await block("c:ultra").count()) === 1 && (await panelView()) === "repos", "it's on the canvas, and its panel asks which repositories it answers in");
+ok((await page.locator('.map > .card[data-b="c:ultra"] .tile.k-ai, .map > .card[data-b="c:ultra"].k-ai, .map > .card[data-b="c:ultra"] .k-ai').count()) >= 1, "in clay, the colour for AI");
+await panel().locator('select[name="claude-repo"]').selectOption("tester/othello");
+await pbutton("Add").click();
+await until(async () => /Paste the key/.test(await panelText()), "without a key it asks for one, from claude setup-token");
+ok(!mock.log.commits.some((c) => c.files.includes(".github/workflows/claude-ultra.yml")), "and writes nothing yet");
+await panel().locator('input[name="claude-key"]').fill("sk-ant-oat01-test-key");
+await pbutton("Add").click();
+await until(() => mock.log.secrets.some((x) => x.repo === "tester/othello" && x.name === "CLAUDE_CODE_OAUTH_TOKEN_ULTRA" && x.sealed), "the key is sealed into othello's secrets as its own secret");
+await until(() => mock.log.commits.some((c) => c.repo === "tester/othello" && c.files.includes(".github/workflows/claude-ultra.yml")), "and its workflow is committed");
+{
+  const wf = mock.repos.get("tester/othello").files[".github/workflows/claude-ultra.yml"];
+  ok(wf.includes("anthropics/claude-code-action@v1") && wf.includes("claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_ULTRA }}") && wf.includes('trigger_phrase: "@claude"'), "Claude Code's action, with this account's key and phrase");
+  ok(!wf.includes("sk-ant"), "the key itself is never written to the repository");
+  ok((await page.evaluate(() => JSON.stringify(localStorage))).includes("ultra") && !(await page.evaluate(() => JSON.stringify(localStorage))).includes("sk-ant"), "Bridge keeps the account, never the key");
+}
+await until(async () => (await page.locator("svg.cables .core.k-ai").count()) === 1, "a clay cable joins it to othello");
+await until(async () => /Key saved/.test(await panelText()) && /othello/.test(await panelText()), "othello is listed, its key saved");
+await until(async () => /On #12/.test(await block("c:ultra").innerText()), "its card says what it's on now");
+ok((await panel().getByRole("link", { name: "Install the Claude app" }).getAttribute("href")).startsWith("https://github.com/apps/claude"), "and links to install the Claude app once per repository");
+await closeAll();
+
+// A second account: Pro, on @claude-pro. Ultra's workflow learns to skip @claude-pro.
+await newBlock("Claude");
+await until(async () => (await bar().locator('input[name="claude-trigger"]').inputValue()) === "@claude-pro", "the next one is Pro, answering @claude-pro");
+await button("Add").click();
+await until(async () => (await block("c:pro").count()) === 1 && (await panelView()) === "repos", "Pro is on the canvas");
+await panel().locator('select[name="claude-repo"]').selectOption("tester/othello");
+await panel().locator('input[name="claude-key"]').fill("sk-ant-oat01-pro-key");
+await pbutton("Add").click();
+await until(() => mock.log.secrets.some((x) => x.name === "CLAUDE_CODE_OAUTH_TOKEN_PRO"), "Pro's key goes in its own secret");
+await until(() => !!mock.repos.get("tester/othello").files[".github/workflows/claude-pro.yml"], "Pro gets its own workflow");
+{
+  const files = mock.repos.get("tester/othello").files;
+  ok(files[".github/workflows/claude-ultra.yml"].includes("!contains(github.event.comment.body, '@claude-pro')"), "Ultra's workflow now skips comments meant for @claude-pro");
+  ok(!files[".github/workflows/claude-pro.yml"].includes("!contains"), "Pro's needs no such rule");
+}
+await back();
+await until(async () => (await panelView()) === "overview", "back to Pro's overview");
+await until(async () => /runs this week/.test(await panelText()), "its figures: runs this week");
+await openSection("Runs");
+await until(async () => (await panelText()).includes("Contact form doesn't send") && (await panelText()).includes("Typo on About"), "Runs: each issue or pull request it worked on");
+await back();
+await openSection("Settings");
+ok((await panelText()).includes("Saved as an encrypted secret") && (await panelText()).includes("People who can push"), "Settings: where it answers, who can ask, and that its key is an encrypted secret");
+await panel().locator('input[name="claude-trigger"]').fill("claude pro");
+await pbutton("Save").click();
+await until(async () => /A phrase is @ and a name/.test(await panelText()), "a phrase must be @ and a name");
+await panel().locator('input[name="claude-trigger"]').fill("@claude");
+await pbutton("Save").click();
+await until(async () => /already answers @claude/.test(await panelText()), "and can't be another account's");
+await closeAll();
+
+await clickBlock("c:ultra");
+await until(async () => (await primary().innerText()) === "Timeline", "Ultra's main action: its timeline");
+await openSection("Runs");
+await until(async () => (await panelText()).includes("Upgrade the Supabase client"), "a failed run is listed");
+await pbutton("Re-run").click();
+await until(() => mock.log.reruns.length > 0, "and can be run again");
+ok(!(await panelText()).includes("Skipped"), "runs GitHub skipped (a comment that wasn't for it) aren't listed");
+await back();
+await primary().click();
+await until(async () => (await page.evaluate(() => document.body.dataset.timeline)) === "ai", "Timeline opens Claude's timeline");
+ok((await dock().locator(".tl-nm > span:nth-child(2)").allInnerTexts()).join(",") === "Claude · Ultra,Claude · Pro", "a lane per account");
+ok((await dock().locator(".tl-pill.run").count()) === 1 && /Claude · Ultra is on #12 New journal layout/.test(await dock().locator(".what").innerText()), "the run going now is live, and named in the head");
+ok((await dock().locator(".tl-pill").count()) >= 4, "each run a pill as long as it took");
+ok((await dock().locator(".usage").innerText()).includes("Claude · Pro") && (await dock().locator(".usage .wk").count()) === 2, "This week: runs per day, runs and time, per account");
+ok(/aren't reported/.test(await dock().locator(".tl-ft").innerText()), "saying plainly that tokens and what's left of each plan aren't reported");
+await wait(800); await shot("17-claude-timeline");
+await page.keyboard.press("Escape");
+await pbutton("Pause").click();
+await until(() => mock.log.workflowState.some((w) => w.repo === "tester/othello" && w.state === "disable"), "Pause turns its workflow off in each repository");
+await until(async () => (await pbutton("Resume").count()) === 1, "and offers Resume");
+await pbutton("Resume").click();
+await until(() => mock.log.workflowState.filter((w) => w.repo === "tester/othello" && w.state === "enable").length > 0, "Resume turns it back on");
+await openSection("On the canvas");
+ok(/take it out of its repositories first/.test(await panelText()), "an account in repositories can't be removed from the canvas until it's taken out");
+await closeAll();
+
 console.log("Moving, undoing and tying");
 await settled();
 // Scroll it into view first, as you would.
@@ -723,7 +806,8 @@ await until(async () => Math.abs((await block("r:tester/cms-content").boundingBo
 await block("r:tester/cms-content").focus();
 await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
 const b2 = await block("r:tester/cms-content").boundingBox();
-ok(b2.x > b0.x + 4, "the arrow keys nudge a focused card 4px at a time");
+const zk = await page.evaluate(() => +(document.querySelector(".world").style.transform.match(/scale\(([\d.]+)\)/)?.[1] || 1));
+ok(Math.abs(b2.x - b0.x - 8 * zk) < 1.5, `the arrow keys nudge a focused card 4px at a time (${(b2.x - b0.x).toFixed(1)} on screen at zoom ${zk.toFixed(2)})`);
 await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
 await until(async () => Math.abs((await block("r:tester/cms-content").boundingBox()).x - b0.x) < 1, "and undo takes each nudge back");
 await page.keyboard.press("Enter");

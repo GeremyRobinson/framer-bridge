@@ -134,6 +134,19 @@ export function createMock() {
   const repoJson = (r) => ({ id: r.full, full_name: r.full, name: r.full.split("/")[1], private: r.private, default_branch: r.default_branch, permissions: { push: true, admin: r.admin }, created_at: r.created_at, pushed_at: r.created_at, homepage: r.homepage });
   function applyCommit(r, files, message) {
     for (const [path, content] of Object.entries(files)) { if (content === null) delete r.files[path]; else r.files[path] = content; }
+    // A Claude account's workflow: GitHub starts listing its runs. Some are made up here, as
+    // if people had already mentioned it: Ultra is working on one now and failed one earlier.
+    for (const [path, content] of Object.entries(files)) {
+      const f = path.match(/^\.github\/workflows\/(claude-[\w-]+\.yml)$/)?.[1];
+      if (!f) continue;
+      if (content === null) { delete r.workflows[f]; continue; }
+      if (r.workflows[f]) continue;
+      const claudeRun = (title, startMin, mins, conclusion) => ({ id: seq++, event: "issue_comment", display_title: title, status: conclusion ? "completed" : "in_progress", conclusion: conclusion || null, run_started_at: iso(startMin), created_at: iso(startMin), updated_at: iso(conclusion ? startMin - mins : 0), html_url: `https://github.com/run/${seq}` });
+      const runs = f === "claude-ultra.yml"
+        ? [claudeRun("#12 New journal layout", 4, 0, null), claudeRun("PR #10 Review", 41, 9, "success"), claudeRun("#11 Score shows the wrong winner", 118, 16, "success"), claudeRun("#8 Upgrade the Supabase client", 60 * 26, 11, "failure"), claudeRun("Skipped", 30, 0, "skipped")]
+        : [claudeRun("#9 Contact form doesn't send", 66, 22, "success"), claudeRun("#7 Typo on About", 112, 5, "success")];
+      r.workflows[f] = { state: "active", runs, jobs: {} };
+    }
     r.commits.push({ message, files: Object.keys(files) });
     log.commits.push({ repo: r.full, message, files: Object.keys(files) });
   }

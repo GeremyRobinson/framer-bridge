@@ -9,6 +9,7 @@ import { model, linkState, onVercel, liveUrl } from "./status.js";
 import { siteDomains } from "./domains.js";
 import { supaState } from "./systems.js";
 import { host } from "./format.js";
+import { runState } from "./ai.js";
 
 /**
  * What each kind of block is. cat: the kind of system, which sets its colour (never
@@ -22,6 +23,7 @@ export const KINDS = {
   pages: { name: "GitHub Pages", title: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
   vercel: { name: "Vercel", title: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
   domain: { name: "Domain", title: "Address", cat: "address", to: ["repo", "supabase"], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
+  claude: { name: "Claude", title: "Claude", cat: "ai", to: ["repo"], sizes: ["s", "m"], what: "One of your Claude accounts. It answers its own @ phrase in the issues and pull requests of the repositories it's joined to." },
   supabase: { name: "Supabase", title: "Supabase", cat: "data", to: ["pages", "vercel"], sizes: ["s", "m", "l"], what: "A database, sign-in and more. Bridge shows what it's used for and whether it's answering." },
 };
 /** What each size adds, in words, for the size picker. */
@@ -56,6 +58,7 @@ export function outcome(b) {
     if (b.st === "err") return "err";
     return d ? (d.state === "success" || d.state === "inactive" ? "ok" : ["failure", "error"].includes(d.state) ? "err" : "busy") : "";
   }
+  if (b.type === "claude") return b.busy ? "busy" : b.d?.runs?.[0] ? runState(b.d.runs[0]) : "";
   return b.st === "err" ? "err" : "";
 }
 
@@ -129,6 +132,21 @@ export function graph() {
     const [st, words] = supaState(s);
     add({ id: `s:${d.ref}`, type: "supabase", ref: d.ref, name: d.name || s?.health?.name || d.ref, sub: words, st, words, s, impact: d.impact });
   }
+  // Claude accounts, and the repositories they answer in.
+  for (const a of S.ai) {
+    const d = S.aiRuns.get(a.id);
+    const last = d?.runs?.[0];
+    const busy = d?.runs?.find((r) => r.status !== "completed");
+    const paused = d?.repos?.length > 0 && d.repos.every((r) => r.paused);
+    const st = !d ? "busy" : busy ? "busy" : last ? runState(last) : "";
+    const c = add({ id: `c:${a.id}`, type: "claude", acc: a, name: a.name, sub: a.trigger, d, st: paused ? "" : st, paused, busy });
+    for (const full of a.repos) {
+      const r = blocks.get(`r:${full}`) || repoBlock(full);
+      const rl = d?.repos?.find((x) => x.full === full);
+      const lr = rl?.runs?.[0];
+      link(c.id, r.id, !rl ? "" : rl.paused ? "" : lr ? runState(lr) : "", { ai: true });
+    }
+  }
   for (const w of S.wires) {
     const a = blocks.get(w.from), b = blocks.get(w.to);
     if (!a || !b) continue;
@@ -171,12 +189,13 @@ export function meaning(a, b) {
   if (a.type === "framer" && b.type === "repo" && !b.project) return "sync";
   if (a.type === "repo" && b.type === "repo") return "copy";
   if (a.type === "supabase") return "data";
+  if (a.type === "claude" && b.type === "repo") return "ai";
   return null;
 }
 
 // ------------------------------------------------------------------ where blocks sit
 
-const COLS = { framer: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
+const COLS = { framer: 0, claude: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
 const GAP_X = 96, GAP_Y = 40;
 /** Room between projects, for each project's tag above it. */
 export const FRAME = { pad: 0, top: 34 };
