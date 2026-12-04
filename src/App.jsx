@@ -1,27 +1,27 @@
-// Bridge: the canvas of blocks, and the bar at the top that does everything else.
+// Bridge: the canvas of blocks, the island at the top (status, search, adding), and the
+// side panel with a block's details and settings.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { S, subscribe, start, changed, addWire, say } from "./lib/bridge.js";
+import { S, subscribe, start, changed, addWire, removeWire, say } from "./lib/bridge.js";
 import { loadRepo, loadSupabase, hasSupabaseToken } from "./lib/systems.js";
 import { checkDomain } from "./lib/domains.js";
 import { graph, domainChecks, meaning } from "./lib/graph.js";
+import { record, undo, redo } from "./lib/undo.js";
 
 const checking = new Set();
 import { Island } from "./ui/Island.jsx";
 import { Canvas, Stack } from "./ui/Canvas.jsx";
-import { Ring } from "./ui/masters.jsx";
+import { SidePanel } from "./ui/Panel.jsx";
+import { Spin } from "./ui/masters.jsx";
 import { SignIn, Welcome, Choose, Setup, LinkSetup, allowedFor } from "./ui/views.jsx";
 import { applyTheme } from "./ui/sections.jsx";
 import { Pill } from "./ui/bar.jsx";
-import { Home, BlockView } from "./ui/controls.jsx";
-import { TileSize, useTileSize, forgetPages } from "./ui/tiles.jsx";
+import { Home } from "./ui/controls.jsx";
 
 applyTheme();
 
-/** The sign-in's width, in the middle. Opened, the bar is as wide as four widgets (tiles.jsx). */
-const SIGNIN_W = 400;
-/** A section's width: room for a widget opened up (the island keeps 10px from a phone's edges). */
-const SECTION_W = 460;
+/** The island's widths: the sign-in, and its quick views. At rest it fits its words. */
+const SIGNIN_W = 400, VIEW_W = 440;
 
 function useMedia(q) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -32,9 +32,10 @@ function useMedia(q) {
 export function App() {
   const version = useSyncExternalStore(subscribe, () => S.version);
   const phone = useMedia("(max-width: 600px)");
-  const [ui, setUi] = useState({ view: "pill", sel: null, pending: null });
+  // view: what the island shows. panel: what the side panel shows ("block", "activity",
+  // "account" or null); sel: its block; section: the block's section it's in.
+  const [ui, setUi] = useState({ view: "pill", panel: null, sel: null, section: null, pending: null });
   const g = useMemo(() => graph(), [version]);
-  const tiles = useTileSize();
 
   useEffect(() => { start(); }, []);
   // Domains are checked in the background, so their blocks say whether they point here.
@@ -60,30 +61,30 @@ export function App() {
   useEffect(() => { if (S.phase === "in" && S.fresh) { S.fresh = false; setUi((u) => ({ ...u, view: "welcome" })); } }, [version]);
 
   const nav = useMemo(() => {
-    // A view opens on its first page; going into a section and back keeps the page.
-    const set = (patch, keepPage = false) => { if (!keepPage) forgetPages(); setUi((u) => ({ ...u, ...patch })); };
+    const set = (patch) => setUi((u) => ({ ...u, ...patch }));
     const newAt = (x, y, from, extra = {}) => {
       if (!extra.allowed && !allowedFor(from).length) return say(from?.type === "supabase" ? "Drop it on the hosting block of the app that uses it" : "Nothing can be made from here", "");
-      set({ view: "choose", sel: null, pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
+      set({ view: "choose", pending: { id: "pending", x, y, from: from?.id || null, allowed: allowedFor(from), kind: null, n: Math.random(), ...extra } });
     };
     return {
-      /** The pill, tapped: Home, its widgets. */
-      open: () => set({ view: "home", sel: null, pending: null, section: null }),
-      close: () => set({ view: "pill", sel: null, pending: null, section: null }),
-      /** ⌘K: Home, to jump to anything or do anything. */
-      home: () => set({ view: "home", sel: null, pending: null, section: null }),
-      /** One of Home's sections: Activity, Connections. */
-      homeSection: (section) => set({ view: "home", sel: null, pending: null, section, morph: null }),
-      to: (view, extra = {}) => set({ view, section: null, ...extra }),
-      /** Select a block: its overview in the bar. fly: bring it into view just under the bar. */
-      block: (id, fly = false) => set({ view: "block", sel: id, pending: null, section: null, ...(fly ? { fly: Math.random() } : {}) }),
-      /** Open a section of what the bar shows, growing it out of the tile tapped (from). */
-      section: (section, from) => {
-        const isl = document.querySelector(".island")?.getBoundingClientRect(), r = from?.getBoundingClientRect?.();
-        set({ section, morph: isl && r ? { section, rect: { x: r.left - isl.left, y: r.top - isl.top, w: r.width, h: r.height } } : null }, true);
-      },
-      /** Back from a section to the overview. */
-      overview: () => set({ section: null }, true),
+      /** The pill, tapped, or ⌘K: Home, to jump to anything or do anything. */
+      open: () => set({ view: "home", pending: null }),
+      home: () => set({ view: "home", pending: null }),
+      /** Fold the island back to the pill. The panel stays. */
+      close: () => set({ view: "pill", pending: null }),
+      /** Close the side panel. */
+      closePanel: () => set({ panel: null, sel: null, section: null }),
+      /** Both: a tap on empty canvas. */
+      closeAll: () => set({ view: "pill", pending: null, panel: null, sel: null, section: null }),
+      /** Activity, or Connections (the account), in the panel. */
+      homeSection: (which) => set({ view: "pill", pending: null, panel: which === "connections" ? "account" : which, sel: null, section: null }),
+      to: (view, extra = {}) => set({ view, ...extra }),
+      /** Open a block in the panel. fly: bring it into view beside the panel. */
+      block: (id, fly = false) => set({ view: "pill", pending: null, panel: "block", sel: id, section: null, ...(fly ? { fly: Math.random() } : {}) }),
+      /** One of the block's sections, in the panel. */
+      section: (section) => set({ section }),
+      /** Back from a section to the block's overview. */
+      overview: () => set({ section: null }),
       add: () => newAt(null, null, null),
       newAt,
       /** A new block joined to b; kind skips the choice when the button already said it. */
@@ -94,52 +95,61 @@ export function App() {
       cancelNew: () => set({ view: "pill", pending: null }),
       back: () => setUi((u) => ({ ...u, view: u.pending ? "choose" : "pill" })),
       // A cable dropped on a block: Bridge acts on the connections it understands, and
-      // keeps every other one as drawn.
+      // keeps every other one as drawn (which ⌘Z takes back).
       connect: (a, b) => {
         const m = meaning(a, b);
         if (m === "sync") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
         else if (m === "copy") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
-        else { addWire(a.id, b.id); say(m === "data" ? `${a.name} now feeds ${b.name}` : `Connected ${a.name} to ${b.name}`); set({ view: "block", sel: m === "data" ? a.id : b.id, pending: null }); }
+        else {
+          addWire(a.id, b.id);
+          record({ label: `Connected ${a.name} to ${b.name}`, undo: () => removeWire(a.id, b.id), redo: () => addWire(a.id, b.id) });
+          say(m === "data" ? `${a.name} now feeds ${b.name}` : `Connected ${a.name} to ${b.name}`);
+          set({ view: "pill", pending: null, panel: "block", sel: m === "data" ? a.id : b.id, section: null });
+        }
       },
     };
   }, [g]);
 
-  // ⌘K opens the bar; Escape folds it.
+  // ⌘K opens Home; ⌘Z / ⇧⌘Z undo and redo; Escape folds the island, then leaves a
+  // section for the overview, then closes the panel.
   useEffect(() => {
     const key = (e) => {
       if (S.phase !== "in") return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); nav.home(); }
-      // Escape leaves a section for its overview first, then folds the bar.
-      if (e.key === "Escape" && !["welcome"].includes(ui.view)) { if (ui.section) nav.overview(); else nav.close(); }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); nav.home(); }
+      if (mod && e.key.toLowerCase() === "z" && !e.target.closest?.("input, textarea, select")) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      if (e.key === "Escape" && ui.view !== "welcome") {
+        if (ui.view !== "pill") nav.close();
+        else if (ui.section) nav.overview();
+        else if (ui.panel) nav.closePanel();
+      }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [nav, ui.view, ui.section]);
+  }, [nav, ui.view, ui.section, ui.panel]);
 
-  let view = ui.view, content, width = tiles.gw;
-  if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="lead"><Ring spin sm /></span><span className="say"><span>Opening Bridge</span></span></div>; width = "fit"; }
+  let view = ui.view, content, width = VIEW_W;
+  if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="msg"><Spin /><span className="title">Opening Bridge</span></span></div>; width = "fit"; }
   else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = SIGNIN_W; }
   else {
     const props = { g, ui, nav, phone };
-    const views = { pill: Pill, welcome: Welcome, home: Home, block: BlockView, choose: Choose, setup: Setup, link: LinkSetup };
+    const views = { pill: Pill, welcome: Welcome, home: Home, choose: Choose, setup: Setup, link: LinkSetup };
     const V = views[view] || Pill;
     content = <V {...props} />;
-    // At rest the pill fits its words. Opened, the bar is four widgets wide; a section
-    // (a doorway grown into the island) is wider, for a widget opened up.
-    width = view === "pill" ? "fit" : view === "welcome" ? SIGNIN_W : ui.section && (view === "block" || view === "home") ? SECTION_W : tiles.gw;
+    width = view === "pill" ? "fit" : view === "welcome" ? SIGNIN_W : VIEW_W;
   }
-  const section = (view === "block" || view === "home") && ui.section ? ui.section : "";
-  const key = `${view}:${ui.sel || ""}:${section}:${ui.pending?.n || ""}`;
-  const morph = section && ui.morph?.section === section ? { key, rect: ui.morph.rect } : null;
-  useEffect(() => { document.body.dataset.view = view; }, [view]);
+  const key = `${view}:${ui.pending?.n || ""}`;
+  useEffect(() => {
+    document.body.dataset.view = view;
+    document.body.dataset.panel = ui.panel ? (ui.panel === "block" ? ui.section || "overview" : ui.panel) : "";
+  }, [view, ui.panel, ui.section]);
   const out = view === "signin" || view === "welcome" || view === "starting";
   return (
     <>
       {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
       {S.phase !== "in" && <div className="screen out" />}
-      <TileSize.Provider value={tiles}>
-        <Island viewKey={key} width={width} morph={morph} center={view === "signin" || view === "welcome"}>{content}</Island>
-      </TileSize.Provider>
+      {S.phase === "in" && !out && <SidePanel g={g} ui={ui} nav={nav} />}
+      <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
     </>
   );
 }

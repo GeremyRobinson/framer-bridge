@@ -1,24 +1,23 @@
-// What a block opens into. Each kind of block has an overview in the island (its live
-// actions, then a doorway per section) and the sections themselves: the canvas widget
-// opened up and given room, to dig in and act. plan(b, g, nav) says, per kind, which
-// actions and which doorways the overview has; each doorway sums up its section in a
+// What a block opens into, in the side panel (Panel.jsx). Each kind of block has an
+// overview (its figures, a doorway per section, and its actions at the panel's foot) and
+// the sections themselves, to dig in and act. plan(b, g, nav) says, per kind, which
+// figures, actions and doorways the overview has; each doorway sums up its section in a
 // line the canvas doesn't show, and opens it.
 
 import { useEffect, useState } from "react";
-import { S, say, changed, sync, pull, setProject, setLinks, removeSite, addRepoSource, removeRepoSource, allLinks, refreshProject, removeWire, removeData, setImpact, setSize, signOut } from "../lib/bridge.js";
+import { S, say, changed, sync, pull, setProject, setLinks, addSite, removeSite, addRepoSource, removeRepoSource, allLinks, refreshProject, addWire, removeWire, addData, removeData, setImpact, setSize, signOut } from "../lib/bridge.js";
 import { model, liveUrl, onVercel, vercelImportUrl, pub, linkState, activityItems, linkActivity } from "../lib/status.js";
 import { setPaused, saveSettings, unlink } from "../lib/actions.js";
 import { secretNames, friendly, SECRET } from "../lib/github.js";
 import { checkDomain, removeDomain, siteDomains, hasVercelToken, setVercelToken, domainError, vercelProjectFor, vercelDeploys, vercelRedeploy, vercelDomains, vercelEnvNames } from "../lib/domains.js";
 import { loadRepo, loadSupabase, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE, repoCode, repoRuns, rerun, repoPeople, invite, cancelInvite, peopleError, isUsername, supaTables, supaJobs, supaFunctions, supaStorage, supaChanges } from "../lib/systems.js";
 import { want, peek, again, drop } from "../lib/cache.js";
-import { KINDS, domainChecks, defaultSize } from "../lib/graph.js";
+import { KINDS, domainChecks, defaultSize, SIZE_WORDS } from "../lib/graph.js";
 import { ago, clock, dur, secs, host, nextCheck, normalizeFramerUrl, dayFmt, short } from "../lib/format.js";
 import { store } from "../lib/store.js";
-import { Dot, Ring, Btn, Actions, Link, Inline, Props, PropText, PropValue, PropSelect, PropTabs, Note, Err, Status } from "./masters.jsx";
-import { Tile, useNow } from "./tiles.jsx";
+import { Dot, Btn, Actions, Link, Inline, Props, PropText, PropValue, PropSelect, PropSeg, Note, Err, Stat, Group, Rows, Figures, Chart, Sw, useNow } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
-import { Panel, Lines, Figs, Bars, Sw } from "./Widgets.jsx";
+import { record } from "../lib/undo.js";
 
 // ------------------------------------------------------------------ words and numbers
 
@@ -30,6 +29,8 @@ const n_ = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} kB` : `${b || 0} B`);
 const copyText = (v, what = host(v)) => navigator.clipboard?.writeText(v).then(() => say(`Copied ${what}`), () => say(what, ""));
 const SIZE_NAMES = { s: "Small", m: "Medium", l: "Large" };
+/** A step you can take back: does it now, and records how to undo and redo it. */
+const undoable = (label, doIt, undoIt) => { doIt(); record({ label, undo: undoIt, redo: doIt }); };
 const dataOf = (g, x) => x && g.links.map((l) => l.to === x.id && g.blocks.get(l.from)).find((s) => s?.type === "supabase");
 const isAdmin = (full) => S.allRepos.find((r) => r.full_name === full)?.permissions?.admin !== false;
 
@@ -59,7 +60,7 @@ function useAsk(kind, arg) {
 /** While it loads, or when it couldn't. */
 function Loading({ k, what = "Reading from GitHub…" }) {
   if (k.err) return <Err>{k.err.message}</Err>;
-  return <Panel><Lines items={[{ st: "busy", title: what }]} /></Panel>;
+  return <Group><Rows items={[{ st: "busy", title: what }]} /></Group>;
 }
 
 // ------------------------------------------------------------------ on the canvas
@@ -67,30 +68,40 @@ function Loading({ k, what = "Reading from GitHub…" }) {
 /** Size, what it's joined to (Disconnect for drawn cables), and taking it off the canvas. */
 function CanvasSection({ b, g, nav }) {
   const sizes = KINDS[b.type].sizes;
+  const disconnect = (l) => undoable(`Disconnected ${g.blocks.get(l.from)?.name} from ${g.blocks.get(l.to)?.name}`, () => removeWire(l.from, l.to), () => addWire(l.from, l.to));
   const rows = g.links.filter((l) => l.from === b.id || l.to === b.id).map((l) => {
     const out = l.from === b.id, o = g.blocks.get(out ? l.to : l.from);
     return o && {
       key: l.id, st: o.st, title: o.name, onClick: () => nav.block(o.id),
       note: `${l.wire && l.st === "drawn" ? "Drawn by you" : out ? "Sends to" : "Gets from"} · ${KINDS[o.type].name}`,
-      end: l.wire ? <Inline onClick={() => removeWire(l.from, l.to)}>Disconnect</Inline> : undefined,
+      end: l.wire ? <Inline onClick={() => disconnect(l)}>Disconnect</Inline> : undefined,
     };
   }).filter(Boolean);
-  const remove = b.type === "framer" && b.loose ? () => removeSite(b.url)
-    : b.type === "repo" && b.loose ? () => removeRepoSource(b.full)
-    : b.type === "supabase" ? () => removeData(b.ref) : null;
+  const wires = S.wires.filter((w) => w.from === b.id || w.to === b.id);
+  const d = b.type === "supabase" && S.data.find((x) => x.ref === b.ref);
+  const [rm, back] = b.type === "framer" && b.loose ? [() => removeSite(b.url), () => addSite(b.url)]
+    : b.type === "repo" && b.loose ? [() => removeRepoSource(b.full), () => addRepoSource(b.full)]
+    : d ? [() => removeData(b.ref), () => { addData(d); setImpact(d.ref, d.impact || ""); loadSupabase(d.ref, { usage: true }); }] : [];
+  // Its drawn cables go with it, and come back with it.
+  const remove = rm && (() => undoable(`Removed ${b.name}`, () => { rm(); wires.forEach((w) => removeWire(w.from, w.to)); }, () => { back(); wires.forEach((w) => addWire(w.from, w.to)); }));
   return (
     <>
-      {sizes.length > 1 && <Props><PropTabs k="Size" icon={I.pages} items={sizes.map((x) => [x, SIZE_NAMES[x]])} value={b.size} onChange={(v) => setSize(b.id, v, defaultSize(b))} label="Size" /></Props>}
-      <Panel icon={I.domain} label="Connected" end={n_(rows.length, "cable")}>
-        <Lines items={rows} empty="Nothing yet. Drag its dot to another block to connect them." />
-      </Panel>
+      {sizes.length > 1 && (
+        <>
+          <Props label="Size on the canvas"><PropSeg k="Size" items={sizes.map((x) => [x, SIZE_NAMES[x]])} value={b.size} onChange={(v) => setSize(b.id, v, defaultSize(b))} label="Size" /></Props>
+          <Note>{SIZE_WORDS[b.size]}.</Note>
+        </>
+      )}
+      <Group label="Connected" end={n_(rows.length, "cable")}>
+        <Rows items={rows} empty="Nothing yet. Drag its port to another block to connect them." />
+      </Group>
       {remove && <Actions><Btn quiet onClick={() => { remove(); nav.close(); }}>Remove block</Btn></Actions>}
     </>
   );
 }
 const canvasDoor = (b, g) => {
   const n = g.links.filter((l) => l.from === b.id || l.to === b.id).length;
-  return { key: "canvas", title: "On the canvas", head: "Canvas", icon: I.pages, value: SIZE_NAMES[b.size], label: n_(n, "cable"), Body: CanvasSection };
+  return { key: "canvas", title: "On the canvas", icon: I.pages, value: SIZE_NAMES[b.size], label: n_(n, "cable"), Body: CanvasSection };
 };
 
 // ------------------------------------------------------------------ a site's repository
@@ -120,15 +131,15 @@ function SyncSection({ b }) {
   return (
     <>
       {m.why && (
-        <Panel tone="err" icon={I.sync} label={m.why}>
-          <p className="t-note w-text">{m.source === "err" ? "Bridge couldn't reach the published site." : m.live === "err" && !m.why.includes("failed") ? "The live site isn't answering." : "Your live site still shows the last good version."} The run log says exactly what happened.</p>
-        </Panel>
+        <Group tone="err" label={m.why}>
+          <Note>{m.source === "err" ? "Bridge couldn't reach the published site." : m.live === "err" && !m.why.includes("failed") ? "The live site isn't answering." : "Your live site still shows the last good version."} The run log says exactly what happened.</Note>
+        </Group>
       )}
-      <Panel type="repo" label="Sync" end={<Status st={b.st}>{m.state[1]}</Status>}
+      <Group label="Sync" end={<Stat st={b.st}>{m.state[1]}</Stat>}
         figure={m.running ? since(m.since) : p.paused ? "Paused" : countdown()}
         note={m.running ? `${m.step}. The live site stays up until it's ready.` : p.paused ? "Auto-sync is off" : "until the next check, every 15 minutes"}>
-        <Lines items={steps} />
-      </Panel>
+        <Rows items={steps} />
+      </Group>
       <Actions>
         <Btn primary onClick={() => sync([p.full])}>{m.why ? "Try again" : "Sync now"}</Btn>
         {m.why && run && <Link href={run.html_url}>Run log</Link>}
@@ -173,10 +184,10 @@ function HistorySection({ b }) {
   const shipped = items.filter((x) => x.st === "ok").length, failed = items.filter((x) => x.st === "err").length;
   return (
     <>
-      <Panel type="repo" label="Sync runs" end={`Last ${items.length}`}>
-        <Figs items={[[String(items.length), "runs"], [String(shipped), "shipped"], [String(failed), "failed"]]} />
-        <Lines items={items} empty="No syncs yet." />
-      </Panel>
+      <Group label="Sync runs" end={`Last ${items.length}`}>
+        <Figures items={[[String(items.length), "runs"], [String(shipped), "shipped"], [String(failed), "failed"]]} />
+        <Rows items={items} empty="No syncs yet." />
+      </Group>
       <Actions><Link href={`https://github.com/${p.full}/actions`}>All runs on GitHub</Link></Actions>
     </>
   );
@@ -184,30 +195,30 @@ function HistorySection({ b }) {
 function historyDoor(p) {
   const it = model(p).infos[0];
   const [st, words] = it ? runWords(it) : ["", "No syncs yet"];
-  return { value: it ? agoShort(it.run.run_started_at || it.run.created_at) : "None", short: it ? short(it.run.run_started_at || it.run.created_at) : undefined, label: words.replace(" a new publish", ""), dot: st || undefined };
+  return { value: it ? agoShort(it.run.run_started_at || it.run.created_at) : "None", label: words.replace(" a new publish", ""), dot: st || undefined };
 }
 
 /** A page's address on the live site, from its file in the export. */
 const pageUrl = (base, f) => base.replace(/\/?$/, "/") + String(f).replace(/^\/+/, "").replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
 function PagesSection({ p }) {
   const r = p?.report, info = pub(r), url = p && liveUrl(p);
-  if (!r) return <Panel icon={I.pages} label="Pages"><p className="t-note w-text">The pages show here after the first export.</p></Panel>;
+  if (!r) return <Group label="Pages"><Note>The pages show here after the first export.</Note></Group>;
   const pages = [...new Set(r.pages)].sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.localeCompare(b)));
   const shown = pages.slice(0, 60);
   return (
     <>
-      <Panel icon={I.pages} label="Exported" end={r.exportedAt ? ago(r.exportedAt) : ""}>
-        <Figs items={[[String(r.pages.length), r.pages.length === 1 ? "page" : "pages"], [String(info?.cmsCollections ?? 0), "CMS collections"], [String(r.files), "files"]]} />
-        {info?.cmsFiles > 0 && <p className="t-note w-text">{n_(info.cmsCollections ?? 0, "collection")} in {n_(info.cmsFiles, "CMS file")}.</p>}
-      </Panel>
-      <Panel icon={I.out} label="On the live site" end={host(url)}>
-        <Lines items={shown.map((f) => { const u = pageUrl(url, f); return { key: f, title: u.slice(url.replace(/\/?$/, "/").length - 1) || "/", href: u }; })} />
-        {pages.length > shown.length && <p className="t-note w-text">And {pages.length - shown.length} more.</p>}
-      </Panel>
+      <Group label="Exported" end={r.exportedAt ? ago(r.exportedAt) : ""}>
+        <Figures items={[[String(r.pages.length), r.pages.length === 1 ? "page" : "pages"], [String(info?.cmsCollections ?? 0), "CMS collections"], [String(r.files), "files"]]} />
+        {info?.cmsFiles > 0 && <Note>{n_(info.cmsCollections ?? 0, "collection")} in {n_(info.cmsFiles, "CMS file")}.</Note>}
+      </Group>
+      <Group label="On the live site" end={host(url)}>
+        <Rows items={shown.map((f) => { const u = pageUrl(url, f); return { key: f, title: u.slice(url.replace(/\/?$/, "/").length - 1) || "/", href: u }; })} />
+        {pages.length > shown.length && <Note>And {pages.length - shown.length} more.</Note>}
+      </Group>
       {r.failures?.length > 0 && (
-        <Panel tone="err" icon={I.pages} label={`${n_(r.failures.length, "download")} failed`}>
-          <Lines items={r.failures.slice(0, 10).map((x, i) => ({ key: i, st: "err", title: host(x.url || x) }))} />
-        </Panel>
+        <Group tone="err" label={`${n_(r.failures.length, "download")} failed`}>
+          <Rows items={r.failures.slice(0, 10).map((x, i) => ({ key: i, st: "err", title: host(x.url || x) }))} />
+        </Group>
       )}
     </>
   );
@@ -239,12 +250,12 @@ function SettingsSection({ b }) {
   return (
     <>
       <Props label="The site">
-        <PropText k="Framer site" icon={I.framer} value={framerUrl} onChange={setFramerUrl} name="framer-url" />
-        <PropSelect k="Hosting" icon={hostSel === "vercel" ? I.vercel : I.globe} value={hostSel} onChange={setHost} name="host" options={[["pages", "GitHub Pages"], ["vercel", "Vercel"]]} />
+        <PropText k="Framer site" value={framerUrl} onChange={setFramerUrl} name="framer-url" />
+        <PropSelect k="Hosting" value={hostSel} onChange={setHost} name="host" options={[["pages", "GitHub Pages"], ["vercel", "Vercel"]]} />
         {hostSel === "vercel" && <PropText k="Address on Vercel" value={vercelUrl} onChange={setVercelUrl} placeholder="If Bridge can't find it" name="vercel-url" />}
       </Props>
       <Note>{hostSel === "vercel" ? "Vercel hosts private repositories too. It deploys the site folder after every sync, once the repository is linked." : "Free for public repositories. Domains are in this repository's Domains."}</Note>
-      <Props label="Design project" end={<span className="m-status"><Dot st={saved ? "ok" : ""} />{secrets ? (saved ? "Saved" : "Not added") : "Checking…"}</span>}>
+      <Props label="Design project" end={<Stat st={saved ? "ok" : secrets ? "idle" : "busy"}>{secrets ? (saved ? "Saved" : "Not added") : "Checking…"}</Stat>}>
         <PropText k="Project link" value={project} onChange={setProject_} placeholder="framer.com/projects/…" name="project" />
         <PropText k="API key" type="password" value={apiKey} onChange={setApiKey} placeholder={saved ? "Paste to replace" : "Paste to add"} name="api-key" />
       </Props>
@@ -265,18 +276,18 @@ function CodeSection({ b }) {
     <>
       {!c ? <Loading k={k} /> : (
         <>
-          <Panel type="repo" label={full} end={i?.private ? "Private" : i?.loaded ? "Public" : ""}>
-            <Figs items={[[String(c.pulls.length), c.pulls.length === 1 ? "open pull request" : "open pull requests"], [String(c.issues.length), c.issues.length === 1 ? "open issue" : "open issues"], [i?.version || (i?.pushedAt ? short(i.pushedAt) : "–"), i?.version ? `version, pushed ${ago(i.pushedAt)}` : "since the last push"]]} />
-          </Panel>
-          <Panel icon={I.repo} label="Pull requests" end={c.pulls.length ? `${c.pulls.length} open` : ""}>
-            <Lines items={c.pulls.map((x) => ({ key: x.n, st: "", title: x.title, href: x.url, note: `#${x.n} · ${x.author} · ${ago(x.at)}${x.draft ? " · draft" : ""}` }))} empty="None open." />
-          </Panel>
-          <Panel icon={I.log} label="Issues" end={c.issues.length ? `${c.issues.length} open` : ""}>
-            <Lines items={c.issues.map((x) => ({ key: x.n, st: "", title: x.title, href: x.url, note: `#${x.n} · ${x.author} · ${ago(x.at)}${x.comments ? ` · ${n_(x.comments, "comment")}` : ""}` }))} empty="None open." />
-          </Panel>
-          <Panel icon={I.clock} label="Recent commits" end={i?.branch || ""}>
-            <Lines items={c.commits.map((x) => ({ key: x.sha, title: x.message || x.sha, href: x.url, note: [x.sha, x.author, x.at && ago(x.at)].filter(Boolean).join(" · ") }))} empty="No commits yet." />
-          </Panel>
+          <Group label={full} end={i?.private ? "Private" : i?.loaded ? "Public" : ""}>
+            <Figures items={[[String(c.pulls.length), c.pulls.length === 1 ? "open pull request" : "open pull requests"], [String(c.issues.length), c.issues.length === 1 ? "open issue" : "open issues"], [i?.version || (i?.pushedAt ? short(i.pushedAt) : "–"), i?.version ? `version, pushed ${ago(i.pushedAt)}` : "since the last push"]]} />
+          </Group>
+          <Group label="Pull requests" end={c.pulls.length ? `${c.pulls.length} open` : ""}>
+            <Rows items={c.pulls.map((x) => ({ key: x.n, st: "", title: x.title, href: x.url, note: `#${x.n} · ${x.author} · ${ago(x.at)}${x.draft ? " · draft" : ""}` }))} empty="None open." />
+          </Group>
+          <Group label="Issues" end={c.issues.length ? `${c.issues.length} open` : ""}>
+            <Rows items={c.issues.map((x) => ({ key: x.n, st: "", title: x.title, href: x.url, note: `#${x.n} · ${x.author} · ${ago(x.at)}${x.comments ? ` · ${n_(x.comments, "comment")}` : ""}` }))} empty="None open." />
+          </Group>
+          <Group label="Recent commits" end={i?.branch || ""}>
+            <Rows items={c.commits.map((x) => ({ key: x.sha, title: x.message || x.sha, href: x.url, note: [x.sha, x.author, x.at && ago(x.at)].filter(Boolean).join(" · ") }))} empty="No commits yet." />
+          </Group>
         </>
       )}
       <Actions><Link href={`https://github.com/${full}`}>Open on GitHub</Link></Actions>
@@ -306,13 +317,13 @@ function ActionsSection({ b }) {
   return (
     <>
       {!runs ? <Loading k={k} /> : (
-        <Panel type="repo" label="Workflow runs" end={runs.length ? (failed ? `${failed} failed` : "None failed") : ""}>
-          <Lines items={runs.map((r) => ({
+        <Group label="Workflow runs" end={runs.length ? (failed ? `${failed} failed` : "None failed") : ""}>
+          <Rows items={runs.map((r) => ({
             key: r.id, st: r.st, title: r.name, href: r.url,
             note: [r.words, r.title && r.title !== r.name && r.title, r.branch, dayFmt(r.at), r.took != null && `took ${dur(r.took)}`].filter(Boolean).join(" · "),
             end: r.st === "err" ? <Inline disabled={busy === r.id} onClick={() => again_(r)}>{busy === r.id ? "Starting…" : "Re-run"}</Inline> : short(r.at),
           }))} empty="No workflow runs. GitHub Actions hasn't run anything here." />
-        </Panel>
+        </Group>
       )}
       <Actions><Link href={`https://github.com/${full}/actions`}>All runs on GitHub</Link></Actions>
     </>
@@ -323,7 +334,7 @@ function actionsDoor(b) {
   const last = runs?.[0], failed = runs?.filter((r) => r.st === "err").length || 0;
   return {
     key: "actions", title: "Actions", icon: I.jobs, Body: ActionsSection, want: () => ask("runs", b.full),
-    value: !runs ? "…" : last ? agoShort(last.at) : "None", short: last ? short(last.at) : undefined, label: !runs ? "Reading" : last ? (failed ? `${failed} failed` : last.words) : "No runs", dot: last ? last.st || undefined : undefined,
+    value: !runs ? "…" : last ? agoShort(last.at) : "None", label: !runs ? "Reading" : last ? (failed ? `${failed} failed` : last.words) : "No runs", dot: last ? last.st || undefined : undefined,
   };
 }
 
@@ -362,9 +373,9 @@ function LinksSection({ b, nav }) {
   const pulls = d?.links.pull.length > 0;
   return (
     <>
-      {into.length > 0 && <Panel type="repo" label="Copies in" end={linkState(d)[1]}><Lines items={into.map((l) => row(l, "in"))} /></Panel>}
-      {from.length > 0 && <Panel type="repo" label="Copied out"><Lines items={from.map((l) => row(l, "out"))} /></Panel>}
-      {!into.length && !from.length && <Panel type="repo" label="Links"><p className="t-note w-text">Not linked yet. Copy a folder from here into another repository, and every push copies it over.</p></Panel>}
+      {into.length > 0 && <Group label="Copies in" end={linkState(d)[1]}><Rows items={into.map((l) => row(l, "in"))} /></Group>}
+      {from.length > 0 && <Group label="Copied out"><Rows items={from.map((l) => row(l, "out"))} /></Group>}
+      {!into.length && !from.length && <Group label="Links"><Note>Not linked yet. Copy a folder from here into another repository, and every push copies it over.</Note></Group>}
       <Actions>
         {pulls && <Btn primary onClick={() => pull(full)}>Copy now</Btn>}
         <Btn primary={!pulls} onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
@@ -409,21 +420,21 @@ function PeopleSection({ b }) {
   const me = S.me?.login;
   return (
     <>
-      {!v && k.err ? <Panel icon={I.user} label="People"><p className="t-note w-text">{peopleError(k.err)}</p></Panel>
+      {!v && k.err ? <Group label="People"><Note>{peopleError(k.err)}</Note></Group>
         : !v ? <Loading k={k} />
         : (
           <>
-            <Panel icon={I.user} label="Can work on it" end={String(v.people.length)}>
-              <Lines items={v.people.map((u) => ({ key: u.login, st: "", title: u.login, href: u.url, note: u.role, end: u.login === me ? "You" : "" }))} empty="No one yet." />
-            </Panel>
+            <Group label="Can work on it" end={String(v.people.length)}>
+              <Rows items={v.people.map((u) => ({ key: u.login, st: "", title: u.login, href: u.url, note: u.role, end: u.login === me ? "You" : "" }))} empty="No one yet." />
+            </Group>
             {v.invites.length > 0 && (
-              <Panel icon={I.clock} label="Invited" end={String(v.invites.length)}>
-                <Lines items={v.invites.map((i) => ({ key: i.id, st: "busy", title: i.login, note: `${i.role} · invited ${ago(i.at)} · waiting for them to accept`, end: <Inline onClick={() => cancel(i)}>{armed === i.id ? "Cancel invitation?" : "Cancel"}</Inline> }))} />
-              </Panel>
+              <Group label="Invited" end={String(v.invites.length)}>
+                <Rows items={v.invites.map((i) => ({ key: i.id, st: "busy", title: i.login, note: `${i.role} · invited ${ago(i.at)} · waiting for them to accept`, end: <Inline onClick={() => cancel(i)}>{armed === i.id ? "Cancel invitation?" : "Cancel"}</Inline> }))} />
+              </Group>
             )}
           </>
         )}
-      <Props label="Invite someone"><PropText k="GitHub username" icon={I.github} value={login} onChange={setLogin} onEnter={go} placeholder="their-username" name="invite" /></Props>
+      <Props label="Invite someone"><PropText k="GitHub username" value={login} onChange={setLogin} onEnter={go} placeholder="their-username" name="invite" /></Props>
       <Note>They can push to {full.split("/")[1]}. They'll get an email from GitHub to accept.</Note>
       <Err>{err}</Err>
       <Actions><Btn primary onClick={go} disabled={busy || !login.trim()}>{busy ? "Inviting…" : "Invite"}</Btn></Actions>
@@ -442,11 +453,11 @@ function peopleDoor(b) {
 /** Where a plain repository is hosted, from the deploys GitHub records. */
 function HostingSection({ b, g, nav }) {
   const i = b.info, h = g.blocks.get(`h:${b.full}`);
-  if (!i?.host) return <Panel icon={I.globe} label="Hosting"><p className="t-note w-text">No production deploys from Vercel or GitHub Pages are recorded on GitHub for this repository.</p></Panel>;
+  if (!i?.host) return <Group label="Hosting"><Note>No production deploys from Vercel or GitHub Pages are recorded on GitHub for this repository.</Note></Group>;
   const url = i.liveUrl || i.deploys?.find((d) => d.state === "success")?.url;
   return (
     <>
-      <Panel type={i.host} label={KINDS[i.host].name} end={url ? host(url) : ""}><Lines items={deployLines(i)} empty="No deploys yet." /></Panel>
+      <Group label={KINDS[i.host].name} end={url ? host(url) : ""}><Rows items={deployLines(i)} empty="No deploys yet." /></Group>
       <Actions>
         {url && <Link primary href={url}>View site</Link>}
         {h && <Btn onClick={() => nav.block(h.id)}>Open {KINDS[i.host].name}</Btn>}
@@ -468,7 +479,7 @@ function DataSection({ b, g, nav }) {
     const rows = supaUses(d.s).map((r) => ({ key: r.key, st: d.st === "err" ? "err" : r.bad ? "busy" : "ok", title: r.title, note: r.note }));
     return (
       <>
-        <Panel type="supabase" label={d.name} end={<Status st={d.st}>{d.words}</Status>}><Lines items={rows} empty="Bridge reads what it's used for once it answers." /></Panel>
+        <Group label={d.name} end={<Stat st={d.st}>{d.words}</Stat>}><Rows items={rows} empty="Bridge reads what it's used for once it answers." /></Group>
         <Actions><Btn primary onClick={() => nav.block(d.id)}>Open {d.name}</Btn></Actions>
       </>
     );
@@ -476,7 +487,7 @@ function DataSection({ b, g, nav }) {
   const uses = b.info?.supabase;
   return (
     <>
-      <Panel type="supabase" label="Data"><p className="t-note w-text">{uses ? "It uses Supabase. Add its Supabase project as a block to see what it's used for, and whether it's answering." : "No Supabase project feeds it. Connect one to see whether its data is answering."}</p></Panel>
+      <Group label="Data"><Note>{uses ? "It uses Supabase. Add its Supabase project as a block to see what it's used for, and whether it's answering." : "No Supabase project feeds it. Connect one to see whether its data is answering."}</Note></Group>
       <Actions><Btn primary onClick={() => nav.dataFor(target)}>{uses ? "Add its Supabase" : "Connect Supabase"}</Btn></Actions>
     </>
   );
@@ -484,7 +495,7 @@ function DataSection({ b, g, nav }) {
 function dataDoor(b, g) {
   const target = b.type === "repo" ? g.blocks.get(`h:${b.full}`) || b : b;
   const d = dataOf(g, target);
-  return { key: "data", title: "Data", icon: I.data, k: "data", Body: DataSection, dot: d?.st, value: d ? d.name : b.info?.supabase ? "Add" : "None", label: d ? d.words : b.info?.supabase ? "Uses Supabase" : "Connect it" };
+  return { key: "data", title: "Data", icon: I.data, Body: DataSection, dot: d?.st, value: d ? d.name : b.info?.supabase ? "Add" : "None", label: d ? d.words : b.info?.supabase ? "Uses Supabase" : "Connect it" };
 }
 
 // ------------------------------------------------------------------ domains
@@ -493,13 +504,13 @@ function dataDoor(b, g) {
 function Records({ c }) {
   return (
     <>
-      <p className="t-note w-text">At {c.provider}, for {c.root}, {c.replace ? <>replace the records for {c.name} with:</> : <>add these records for {c.name}:</>}</p>
+      <Note>At {c.provider}, for {c.root}, {c.replace ? <>replace the records for {c.name} with:</> : <>add these records for {c.name}:</>}</Note>
       <div className="records">
         {c.records.map((r, i) => (
-          <span key={i} style={{ display: "contents" }}><span className="t-note">{r.type}</span><span>{c.name}</span><span className="clip">{r.value}</span><Inline onClick={() => copyText(r.value, r.value)}>Copy</Inline></span>
+          <span key={i} style={{ display: "contents" }}><span className="s mu">{r.type}</span><span className="clip">{c.name}</span><span className="clip">{r.value}</span><Inline onClick={() => copyText(r.value, r.value)}>Copy</Inline></span>
         ))}
       </div>
-      <p className="t-note w-text">Now: {c.now}. Email records stay as they are.</p>
+      <Note>Now: {c.now}. Email records stay as they are.</Note>
     </>
   );
 }
@@ -526,10 +537,10 @@ function SiteDomains({ p, hb, nav }) {
   });
   return (
     <>
-      <Panel type={onVercel(p) ? "vercel" : "pages"} label="Domains" end={onVercel(p) ? "On Vercel" : "On GitHub Pages"}>
-        <Lines items={rows} empty={`None yet. The site is at ${host(liveUrl(p))}.`} />
-      </Panel>
-      {list.map((d) => { const c = domainChecks.get(`${p.full} ${d}`); return c && !c.ok && <Panel key={d} icon={I.domain} label={`Records for ${d}`}><Records c={c} /></Panel>; })}
+      <Group label="Domains" end={onVercel(p) ? "On Vercel" : "On GitHub Pages"}>
+        <Rows items={rows} empty={`None yet. The site is at ${host(liveUrl(p))}.`} />
+      </Group>
+      {list.map((d) => { const c = domainChecks.get(`${p.full} ${d}`); return c && !c.ok && <Group key={d} label={`Records for ${d}`}><Records c={c} /></Group>; })}
       <Err>{err}</Err>
       <Actions>
         {hb && <Btn primary onClick={() => nav.newFrom(hb, "domain")}>Add a domain</Btn>}
@@ -543,8 +554,8 @@ function siteDomainsDoor(p, hb) {
   const cs = list.map((d) => domainChecks.get(`${p.full} ${d}`));
   const bad = cs.filter((c) => c && !c.ok).length;
   return {
-    key: "domains", title: "Domains", icon: I.domain, k: "address", Body: ({ nav }) => <SiteDomains p={p} hb={hb} nav={nav} />,
-    value: list.length ? n_(list.length, "domain") : "None", short: list.length ? String(list.length) : undefined, label: !list.length ? "Add one" : bad ? `${bad} to set up` : !cs.every(Boolean) ? "Checking" : list.length === 1 ? "Points here" : "All point here",
+    key: "domains", title: "Domains", icon: I.domain, Body: ({ nav }) => <SiteDomains p={p} hb={hb} nav={nav} />,
+    value: list.length ? n_(list.length, "domain") : "None", label: !list.length ? "Add one" : bad ? `${bad} to set up` : !cs.every(Boolean) ? "Checking" : list.length === 1 ? "Points here" : "All point here",
     dot: list.length ? (bad ? "err" : cs.every((c) => c?.ok) ? "ok" : "busy") : undefined,
   };
 }
@@ -560,11 +571,11 @@ function RecordsSection({ b, nav }) {
   };
   return (
     <>
-      <Panel type="domain" label={b.domain} end={<Status st={b.st}>{checkWords(c)}</Status>}>
-        {!c ? <Lines items={[{ st: "busy", title: "Checking its DNS…" }]} />
-          : c.ok ? <Lines items={[{ st: "ok", title: c.now, note: `${onVercel(p) ? "Vercel" : "GitHub Pages"} answers for it. Nothing to change.` }]} />
+      <Group label={b.domain} end={<Stat st={b.st}>{checkWords(c)}</Stat>}>
+        {!c ? <Rows items={[{ st: "busy", title: "Checking its DNS…" }]} />
+          : c.ok ? <Rows items={[{ st: "ok", title: c.now, note: `${onVercel(p) ? "Vercel" : "GitHub Pages"} answers for it. Nothing to change.` }]} />
           : <Records c={c} />}
-      </Panel>
+      </Group>
       <Err>{err}</Err>
       <Actions>
         <Btn primary onClick={() => recheck(p, b.domain)}>Check again</Btn>
@@ -580,26 +591,26 @@ function ChecksSection({ b }) {
   if (!p) {
     return (
       <>
-        <Panel type="domain" label={b.domain} end={<Status st={b.st}>{b.st === "ok" ? "Answering" : "Not answering"}</Status>}>
-          <Lines items={[
+        <Group label={b.domain} end={<Stat st={b.st}>{b.st === "ok" ? "Answering" : "Not answering"}</Stat>}>
+          <Rows items={[
             { st: b.st === "ok" ? "ok" : "err", title: "The address", note: b.st === "ok" ? "Its hosting's latest deploy is live here" : "No live deploy answers here yet" },
             { st: b.dataDown ? "busy" : b.st === "ok" ? "ok" : "", title: "Its data", note: b.dataDown ? `${b.dataDown} isn't answering, so parts that need data are down` : "Nothing's wrong with what it reads" },
             { st: "", title: "Where it's set", note: `The repository's homepage, ${b.full}` },
           ]} />
-        </Panel>
+        </Group>
         <Actions><Btn primary onClick={() => loadRepo(b.full).then(() => say(`Checked ${b.domain}`))}>Check again</Btn></Actions>
       </>
     );
   }
   return (
     <>
-      <Panel type="domain" label="Checks" end={c?.at ? `Checked ${ago(c.at)}` : "Checking"}>
-        <Lines items={[
+      <Group label="Checks" end={c?.at ? `Checked ${ago(c.at)}` : "Checking"}>
+        <Rows items={[
           { st: !c ? "busy" : c.ok ? "ok" : c.serves ? "err" : "", title: "DNS", note: !c ? "Asking the world's DNS…" : `${checkWords(c)} · ${c.now}` },
           { st: c?.ok ? "ok" : "", title: "HTTPS", note: c?.ok ? `${onVercel(p) ? "Vercel" : "GitHub Pages"} sets up its certificate within the hour of DNS pointing here.` : "Follows once DNS points here; nothing to do." },
           { st: "", title: "DNS is managed at", note: c?.provider || "Checking" },
         ]} />
-      </Panel>
+      </Group>
       <Actions><Btn primary onClick={() => recheck(p, b.domain)}>Check again</Btn></Actions>
     </>
   );
@@ -631,18 +642,18 @@ function DeploysSection({ b, g }) {
   return (
     <>
       {proj && vercel && !proj.vercelLinked && (
-        <Panel icon={I.vercel} label="Link the repository to Vercel">
-          <p className="t-note w-text">Once, on Vercel: set Root Directory to site (Vercel may suggest app) and click Deploy. From then on Vercel deploys every sync.</p>
-        </Panel>
+        <Group label="Link the repository to Vercel">
+          <Note>Once, on Vercel: set Root Directory to site (Vercel may suggest app) and click Deploy. From then on Vercel deploys every sync.</Note>
+        </Group>
       )}
-      {proj && vercel && proj.vercelLinked && proj.lastDeploy && proj.vercelOtherFolder && <Panel tone="err" icon={I.vercel} label="Vercel is serving another folder"><p className="t-note w-text">In the project's settings on Vercel, set Root Directory to site and Framework Preset to Other, then redeploy.</p></Panel>}
-      {proj && vercel && proj.vercelLinked && proj.lastDeploy && !proj.liveUp && !proj.vercelOtherFolder && <Panel icon={I.vercel} label="Can't find the site on Vercel"><p className="t-note w-text">If Vercel gave it another address, add it in the repository's Settings.</p></Panel>}
-      {b.dataDown && <Panel tone="err" icon={I.data} label={`Up, but ${b.dataDown} isn't answering`}><p className="t-note w-text">The site loads; anything that needs its data doesn't work until it's back.</p></Panel>}
+      {proj && vercel && proj.vercelLinked && proj.lastDeploy && proj.vercelOtherFolder && <Group tone="err" label="Vercel is serving another folder"><Note>In the project's settings on Vercel, set Root Directory to site and Framework Preset to Other, then redeploy.</Note></Group>}
+      {proj && vercel && proj.vercelLinked && proj.lastDeploy && !proj.liveUp && !proj.vercelOtherFolder && <Group label="Can't find the site on Vercel"><Note>If Vercel gave it another address, add it in the repository's Settings.</Note></Group>}
+      {b.dataDown && <Group tone="err" label={`Up, but ${b.dataDown} isn't answering`}><Note>The site loads; anything that needs its data doesn't work until it's back.</Note></Group>}
       {token && !v && k.loading ? <Loading k={k} what="Reading from Vercel…" /> : (
-        <Panel type={b.type} label="Deploys" end={from}>
-          <Lines items={lines} empty={proj ? "None yet. The first sync deploys it." : "No deploys yet."} />
-          {k.err && <p className="t-note w-text">Vercel didn't answer: {domainError(k.err)}</p>}
-        </Panel>
+        <Group label="Deploys" end={from}>
+          <Rows items={lines} empty={proj ? "None yet. The first sync deploys it." : "No deploys yet."} />
+          {k.err && <Note>Vercel didn't answer: {domainError(k.err)}</Note>}
+        </Group>
       )}
       <Actions>
         {proj && vercel && !proj.vercelLinked && <Link primary href={vercelImportUrl(proj.full)}>Link to Vercel</Link>}
@@ -657,16 +668,16 @@ function deploysDoor(b) {
   const i = b.info, proj = b.project && S.projects.get(b.project);
   const failed = (i?.deploys || []).filter((d) => ["failure", "error"].includes(d.state)).length;
   const lastAt = i?.deploys?.[0]?.at || proj?.lastDeploy;
-  return { key: "deploys", title: "Deploys", icon: I.clock, Body: DeploysSection, value: lastAt ? agoShort(lastAt) : "None yet", short: lastAt ? short(lastAt) : "None", label: failed ? `${failed} failed` : lastAt ? "Last deploy" : "After a sync" };
+  return { key: "deploys", title: "Deploys", icon: I.clock, Body: DeploysSection, value: lastAt ? agoShort(lastAt) : "None yet", label: failed ? `${failed} failed` : lastAt ? "Last deploy" : "After a sync" };
 }
 
 /** A Vercel project's domains, with a token. */
 function VercelDomains({ b }) {
   const k = useAsk("vdomains", b.full);
   return k.value ? (
-    <Panel type="vercel" label="Domains on Vercel" end={String(k.value.length)}>
-      <Lines items={k.value.map((d) => ({ key: d.name, st: d.verified ? "ok" : "busy", title: d.name, href: `https://${d.name}`, note: d.redirect ? `Sends visitors to ${d.redirect}` : d.verified ? "Verified" : "Waiting to be verified" }))} empty="None. Vercel serves it at its vercel.app address." />
-    </Panel>
+    <Group label="Domains on Vercel" end={String(k.value.length)}>
+      <Rows items={k.value.map((d) => ({ key: d.name, st: d.verified ? "ok" : "busy", title: d.name, href: `https://${d.name}`, note: d.redirect ? `Sends visitors to ${d.redirect}` : d.verified ? "Verified" : "Waiting to be verified" }))} empty="None. Vercel serves it at its vercel.app address." />
+    </Group>
   ) : k.err ? <Err>{domainError(k.err)}</Err> : <Loading k={k} what="Reading from Vercel…" />;
 }
 
@@ -677,10 +688,10 @@ function EnvSection({ b }) {
   return (
     <>
       {k.value ? (
-        <Panel type="vercel" label="Environment variables" end={String(k.value.length)}>
-          <Lines items={k.value.map((e, n) => ({ key: `${e.key}${n}`, st: "", title: e.key, note: e.target.map((t) => T[t] || t).join(", ") || "Nowhere yet" }))} empty="None set." />
-        </Panel>
-      ) : k.value === null ? <Panel type="vercel" label="Settings"><p className="t-note w-text">Bridge couldn't find this repository's project on your Vercel account.</p></Panel>
+        <Group label="Environment variables" end={String(k.value.length)}>
+          <Rows items={k.value.map((e, n) => ({ key: `${e.key}${n}`, st: "", title: e.key, note: e.target.map((t) => T[t] || t).join(", ") || "Nowhere yet" }))} empty="None set." />
+        </Group>
+      ) : k.value === null ? <Group label="Settings"><Note>Bridge couldn't find this repository's project on your Vercel account.</Note></Group>
         : k.err ? <Err>{domainError(k.err)}</Err> : <Loading k={k} what="Reading from Vercel…" />}
       <Note>Names and where each applies. Bridge never reads their values.</Note>
     </>
@@ -699,17 +710,17 @@ function HealthSection({ b, g }) {
   return (
     <>
       {st === "err" && (
-        <Panel tone="err" type="supabase" label={words}>
-          <p className="t-note w-text">{b.impact || "Anything that reads or writes its data stops until it's back."}</p>
-          {feeds.length > 0 && <p className="t-note w-text">{feeds.map((f) => f.name).join(", ")} {feeds.length === 1 ? "stays" : "stay"} up, but can't reach their data.</p>}
-          {words === "Paused" && <p className="t-note w-text">Supabase pauses free projects after a week without use. Restore it on Supabase; it takes a few minutes.</p>}
-        </Panel>
+        <Group tone="err" label={words}>
+          <Note>{b.impact || "Anything that reads or writes its data stops until it's back."}</Note>
+          {feeds.length > 0 && <Note>{feeds.map((f) => f.name).join(", ")} {feeds.length === 1 ? "stays" : "stay"} up, but can't reach their data.</Note>}
+          {words === "Paused" && <Note>Supabase pauses free projects after a week without use. Restore it on Supabase; it takes a few minutes.</Note>}
+        </Group>
       )}
-      <Panel type="supabase" label={s?.health?.region ? `Supabase · ${s.health.region}` : "Supabase"} end={s?.checkedAt ? `Checked ${ago(s.checkedAt)}` : "Checking"}>
-        <Lines items={services.map((x) => ({ key: x.name, st: x.healthy ? "ok" : "err", title: SERVICE[x.name] || x.name, note: x.healthy ? "Answering" : `Not answering${x.status ? ` · ${x.status.toLowerCase().replace(/_/g, " ")}` : ""}` }))}
+      <Group label={s?.health?.region ? `Supabase · ${s.health.region}` : "Supabase"} end={s?.checkedAt ? `Checked ${ago(s.checkedAt)}` : "Checking"}>
+        <Rows items={services.map((x) => ({ key: x.name, st: x.healthy ? "ok" : "err", title: SERVICE[x.name] || x.name, note: x.healthy ? "Answering" : `Not answering${x.status ? ` · ${x.status.toLowerCase().replace(/_/g, " ")}` : ""}` }))}
           empty={st === "err" ? "None of its services answer." : "Checking each service…"} />
-        <p className="t-note w-text">Checked every minute while Bridge is open.</p>
-      </Panel>
+        <Note>Checked every minute while Bridge is open.</Note>
+      </Group>
       {s?.err && <Err>{s.err}</Err>}
       <Actions>
         <Btn primary onClick={check} disabled={checking}>{checking ? "Checking…" : "Check now"}</Btn>
@@ -726,9 +737,9 @@ function TablesSection({ b }) {
   return (
     <>
       {!t ? <Loading k={k} what="Reading its tables…" /> : (
-        <Panel type="supabase" label="Tables" end={t.length ? `${t.length} in public` : ""}>
-          <Lines items={t.map((x) => ({ key: x.name, st: "", title: x.name, href: `${dash}/editor`, note: x.rows >= 0 ? `About ${Number(x.rows).toLocaleString()} ${x.rows === 1 ? "row" : "rows"}` : "Not counted yet", end: mb(x.bytes) }))} empty="No tables in the public schema." />
-        </Panel>
+        <Group label="Tables" end={t.length ? `${t.length} in public` : ""}>
+          <Rows items={t.map((x) => ({ key: x.name, st: "", title: x.name, href: `${dash}/editor`, note: x.rows >= 0 ? `About ${Number(x.rows).toLocaleString()} ${x.rows === 1 ? "row" : "rows"}` : "Not counted yet", end: mb(x.bytes) }))} empty="No tables in the public schema." />
+        </Group>
       )}
       <Actions><Link href={`${dash}/editor`}>Open the table editor</Link></Actions>
     </>
@@ -746,13 +757,14 @@ function SignInSection({ b }) {
   const methods = (u.providers || []).map((p) => PROVIDER[p] || p);
   return (
     <>
-      <Panel type="supabase" label="People">
-        <Figs items={[[String(u.users), u.users === 1 ? "person" : "people"], [String(u.active7), "signed in this week"], [String(u.new7), "new this week"]]} />
-        {per.length > 1 && <><Bars values={per} /><p className="t-note">New people per day, the last {per.length} days</p></>}
-      </Panel>
-      <Panel icon={I.key} label="Ways to sign in">
-        <Lines items={[...methods.map((m) => ({ key: m, st: "ok", title: m })), ...(u.anon ? [{ key: "anon", st: "ok", title: "Anonymous", note: `${u.anon} of ${u.users} never gave an address` }] : [])]} empty="No one has signed in yet." />
-      </Panel>
+      <Group label="People">
+        <Figures items={[[String(u.users), u.users === 1 ? "person" : "people"], [String(u.active7), "signed in this week"], [String(u.new7), "new this week"]]} />
+        {per.length > 1 && <Chart bars={per} axis={[`${per.length} days ago`, "Today"]} />}
+        {per.length > 1 && <Note>New people per day</Note>}
+      </Group>
+      <Group label="Ways to sign in">
+        <Rows items={[...methods.map((m) => ({ key: m, st: "ok", title: m })), ...(u.anon ? [{ key: "anon", st: "ok", title: "Anonymous", note: `${u.anon} of ${u.users} never gave an address` }] : [])]} empty="No one has signed in yet." />
+      </Group>
       <Actions><Link href={`${dash}/auth/users`}>See everyone on Supabase</Link></Actions>
     </>
   );
@@ -778,8 +790,8 @@ function JobsSection({ b }) {
   return (
     <>
       {!j ? <Loading k={k} what="Reading its scheduled jobs…" /> : (
-        <Panel type="supabase" label="Scheduled jobs" end={j.length ? `${failed ? `${failed} failed` : "None failed"} in 24 hours` : ""}>
-          <Lines items={j.map((x) => {
+        <Group label="Scheduled jobs" end={j.length ? `${failed ? `${failed} failed` : "None failed"} in 24 hours` : ""}>
+          <Rows items={j.map((x) => {
             const ls = x.last?.status;
             return {
               key: x.jobid, st: !x.active ? "" : ls === "succeeded" ? "ok" : ls === "failed" ? "err" : ls === "running" || ls === "starting" ? "busy" : "",
@@ -788,7 +800,7 @@ function JobsSection({ b }) {
               end: Number(x.failed) ? `${x.failed} failed` : `${x.ran || 0} today`,
             };
           })} empty="No scheduled jobs. Supabase runs them with pg_cron." />
-        </Panel>
+        </Group>
       )}
       <Actions><Link href={`https://supabase.com/dashboard/project/${b.ref}/integrations/cron/jobs`}>Open jobs in Supabase</Link></Actions>
     </>
@@ -803,12 +815,12 @@ function FunctionsSection({ b }) {
     <>
       {!f ? <Loading k={k} what="Reading its functions…" /> : (
         <>
-          <Panel type="supabase" label="In the database" end={f.db.length ? String(f.db.length) : ""}>
-            <Lines items={f.db.map((name) => ({ key: name, st: "", title: name }))} empty="None in the public schema." />
-          </Panel>
-          <Panel icon={I.bolt} label="Edge functions" end={f.edge.length ? String(f.edge.length) : ""}>
-            <Lines items={f.edge.map((x) => ({ key: x.name, st: x.status === "ACTIVE" ? "ok" : "", title: x.name, note: x.status ? x.status[0] + x.status.slice(1).toLowerCase() : "", end: x.updated ? ago(new Date(x.updated).toISOString()) : "" }))} empty="None deployed." />
-          </Panel>
+          <Group label="In the database" end={f.db.length ? String(f.db.length) : ""}>
+            <Rows items={f.db.map((name) => ({ key: name, st: "", title: name }))} empty="None in the public schema." />
+          </Group>
+          <Group label="Edge functions" end={f.edge.length ? String(f.edge.length) : ""}>
+            <Rows items={f.edge.map((x) => ({ key: x.name, st: x.status === "ACTIVE" ? "ok" : "", title: x.name, note: x.status ? x.status[0] + x.status.slice(1).toLowerCase() : "", end: x.updated ? ago(new Date(x.updated).toISOString()) : "" }))} empty="None deployed." />
+          </Group>
         </>
       )}
       <Actions><Link href={`${dash}/database/functions`}>Database functions</Link><Link href={`${dash}/functions`}>Edge functions</Link></Actions>
@@ -821,9 +833,9 @@ function StorageSection({ b }) {
   return (
     <>
       {!k.value ? <Loading k={k} what="Reading its buckets…" /> : (
-        <Panel type="supabase" label="Storage buckets" end={k.value.length ? String(k.value.length) : ""}>
-          <Lines items={k.value.map((x) => ({ key: x.name, st: "", title: x.name, note: x.public ? "Public: anyone with a file's link can see it" : "Private: only signed-in people with access" }))} empty="No buckets. Nothing is stored in Supabase Storage." />
-        </Panel>
+        <Group label="Storage buckets" end={k.value.length ? String(k.value.length) : ""}>
+          <Rows items={k.value.map((x) => ({ key: x.name, st: "", title: x.name, note: x.public ? "Public: anyone with a file's link can see it" : "Private: only signed-in people with access" }))} empty="No buckets. Nothing is stored in Supabase Storage." />
+        </Group>
       )}
       <Actions><Link href={`https://supabase.com/dashboard/project/${b.ref}/storage/buckets`}>Open storage</Link></Actions>
     </>
@@ -836,9 +848,9 @@ function ImpactSection({ b, g }) {
   const save = () => { if (impact !== (b.impact || "")) { setImpact(b.ref, impact.trim()); say("Saved"); } };
   return (
     <>
-      <Panel type="supabase" label="If it stops" end={feeds.length ? `Feeds ${n_(feeds.length, "app")}` : ""}>
-        <Lines items={feeds.map((f) => ({ key: f.id, st: f.st, title: f.name, note: `${KINDS[f.type].name}: partly up while it's down` }))} empty="Nothing reads it yet. Drag its dot to the hosting block of the app that uses it." />
-      </Panel>
+      <Group label="If it stops" end={feeds.length ? `Feeds ${n_(feeds.length, "app")}` : ""}>
+        <Rows items={feeds.map((f) => ({ key: f.id, st: f.st, title: f.name, note: `${KINDS[f.type].name}: partly up while it's down` }))} empty="Nothing reads it yet. Drag its dot to the hosting block of the app that uses it." />
+      </Group>
       <Props><PropText k="If it stops" value={impact} onChange={setImpact_} onEnter={save} placeholder="What stops working, in a line" name="impact" /></Props>
       <Note>Shown on the canvas when it isn't answering, so you know what's affected.</Note>
       <Actions><Btn primary onClick={save} disabled={impact === (b.impact || "")}>Save</Btn></Actions>
@@ -857,7 +869,7 @@ export function SupabaseConnect({ onDone }) {
   const [t, setT] = useState("");
   const [, bump] = useState(0);
   if (hasSupabaseToken()) {
-    return <Props><PropValue k="Supabase" icon={I.data}><span className="m-status"><Dot st="ok" />Connected<Inline onClick={() => { setSupabaseToken(null); bump((x) => x + 1); }}>Forget</Inline></span></PropValue></Props>;
+    return <Props><div className="p-row"><span className="k">Supabase</span><span className="v"><Dot st="ok" />Connected<Inline onClick={() => { setSupabaseToken(null); bump((x) => x + 1); }}>Forget</Inline></span></div></Props>;
   }
   const save = () => {
     const v = t.trim();
@@ -867,7 +879,7 @@ export function SupabaseConnect({ onDone }) {
   };
   return (
     <>
-      <Props><PropText k="Supabase token" icon={I.data} type="password" value={t} onChange={setT} placeholder="sbp_… paste to connect" onEnter={save} name="supabase-token" /></Props>
+      <Props><PropText k="Supabase token" type="password" value={t} onChange={setT} placeholder="sbp_… paste to connect" onEnter={save} name="supabase-token" /></Props>
       <Note>Create one at <a href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener noreferrer">supabase.com/dashboard/account/tokens</a>. It stays in this browser; Bridge only reads status, counts and names with it. {t && <Inline onClick={save}>Save</Inline>}</Note>
     </>
   );
@@ -878,12 +890,12 @@ export function VercelConnect() {
   const [t, setT] = useState("");
   const [, bump] = useState(0);
   if (hasVercelToken()) {
-    return <Props><PropValue k="Vercel" icon={I.vercel}><span className="m-status"><Dot st="ok" />Connected<Inline onClick={() => { setVercelToken(null); vproj.clear(); bump((x) => x + 1); changed(); }}>Forget</Inline></span></PropValue></Props>;
+    return <Props><div className="p-row"><span className="k">Vercel</span><span className="v"><Dot st="ok" />Connected<Inline onClick={() => { setVercelToken(null); vproj.clear(); bump((x) => x + 1); changed(); }}>Forget</Inline></span></div></Props>;
   }
   const save = () => { if (!t.trim()) return; setVercelToken(t.trim()); setT(""); bump((x) => x + 1); changed(); say("Vercel connected"); };
   return (
     <>
-      <Props><PropText k="Vercel token" icon={I.vercel} type="password" value={t} onChange={setT} placeholder="Paste to connect" onEnter={save} name="vercel-token" /></Props>
+      <Props><PropText k="Vercel token" type="password" value={t} onChange={setT} placeholder="Paste to connect" onEnter={save} name="vercel-token" /></Props>
       <Note>Create one at <a href="https://vercel.com/account/tokens" target="_blank" rel="noopener noreferrer">vercel.com/account/tokens</a>. It stays in this browser. {t && <Inline onClick={save}>Save</Inline>}</Note>
     </>
   );
@@ -897,15 +909,15 @@ function PublishSection({ b, nav }) {
   return (
     <>
       {b.loose ? (
-        <Panel type="framer" label="Not connected yet"><p className="t-note w-text">Connect it to a repository and Bridge exports the site there whenever you publish, then hosts it.</p></Panel>
+        <Group label="Not connected yet"><Note>Connect it to a repository and Bridge exports the site there whenever you publish, then hosts it.</Note></Group>
       ) : (
-        <Panel type="framer" label="Last publish" end={info?.build ? `Build ${info.build}` : ""}>
-          <Lines items={[
+        <Group label="Last publish" end={info?.build ? `Build ${info.build}` : ""}>
+          <Rows items={[
             { key: "pub", st: info?.publishedAt ? "ok" : "", title: "Published in Framer", note: info?.publishedAt ? dayFmt(info.publishedAt) : "Waiting for the first export", end: info?.publishedAt ? ago(info.publishedAt) : "" },
             { key: "exp", st: r ? "ok" : "", title: "Exported", note: r ? `${n_(r.pages.length, "page")} · ${r.files} files · ${n_(info?.cmsCollections ?? 0, "CMS collection")}` : "Not yet", end: r?.exportedAt ? ago(r.exportedAt) : "" },
             ...b.projects.map((f) => ({ key: f, st: g_st(f), title: f.split("/")[1], onClick: () => nav.block(`r:${f}`), note: "Exports into this repository" })),
           ]} />
-        </Panel>
+        </Group>
       )}
       <Actions>
         <Btn primary onClick={() => nav.newFrom(b, "repo")}>Connect to a repository</Btn>
@@ -939,9 +951,9 @@ export function ActivitySection({ g }) {
   const items = activity(g);
   return (
     <>
-      <Panel icon={I.clock} label="Latest" end={`Next check in ${countdown()}`}>
-        <Lines items={items.map((i, k) => ({ key: k, st: i.dot, title: i.title, note: i.meta, href: i.href }))} empty="Nothing yet. Connect a site and its first sync shows here." />
-      </Panel>
+      <Group label="Latest" end={`Next check in ${countdown()}`}>
+        <Rows items={items.map((i, k) => ({ key: k, st: i.dot, title: i.title, note: i.meta, href: i.href }))} empty="Nothing yet. Connect a site and its first sync shows here." />
+      </Group>
     </>
   );
 }
@@ -961,61 +973,67 @@ export function ConnectionsSection() {
   const forget = (f) => <Inline onClick={() => { f(); bump((x) => x + 1); changed(); }}>Forget</Inline>;
   return (
     <>
-      <Panel icon={I.user} label="Logins" end={`${1 + hasVercelToken() + hasSupabaseToken()} connected`}>
-        <Lines items={[
+      <Group label="Logins" end={`${1 + hasVercelToken() + hasSupabaseToken()} connected`}>
+        <Rows items={[
           { key: "gh", st: "ok", title: `GitHub · ${S.me?.login}`, note: S.accountId ? "Signed in with GitHub. Your blocks follow you to every device." : "Signed in with GitHub using a token, kept in this browser." },
           { key: "v", st: hasVercelToken() ? "ok" : "", title: "Vercel", note: hasVercelToken() ? "Connected: deploys, domains, variable names" : "Not connected. Its deploys still show from GitHub.", end: hasVercelToken() ? forget(() => { setVercelToken(null); vproj.clear(); }) : undefined },
           { key: "s", st: hasSupabaseToken() ? "ok" : "", title: "Supabase", note: hasSupabaseToken() ? "Connected: health, counts, tables, jobs" : "Not connected", end: hasSupabaseToken() ? forget(() => setSupabaseToken(null)) : undefined },
         ]} />
-      </Panel>
+      </Group>
       {!hasVercelToken() && <VercelConnect />}
       {!hasSupabaseToken() && <SupabaseConnect onDone={() => bump((x) => x + 1)} />}
-      <Props><PropTabs k="Appearance" icon={I.sun} items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></Props>
-      <Panel icon={I.domain} label="Cables: the colour of what flows through them">
-        <div className="w-lines">
+      <Props><PropSeg k="Appearance" items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></Props>
+      <Group label="Cables: the colour of what flows through them">
+        <div className="p-rows">
           {[sw("design", "Design", "Framer, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"), { key: "tie", title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut.", tie: true }].map((r) => (
-            <div className="w-line" key={r.key}>
-              <i className={r.tie ? "m-swatch tie" : "m-swatch"} style={r.tie ? undefined : { background: `var(--k-${r.swatch})` }} />
-              <div className="t"><span className="t-text clip">{r.title}</span><span className="t-note">{r.note}</span></div>
+            <div className="p-row two" key={r.key}>
+              <span className="k"><span className="clip"><i className={r.tie ? "swatch tie" : `swatch k-${r.swatch}`} />{r.title}</span><span className="s">{r.note}</span></span>
             </div>
           ))}
         </div>
-      </Panel>
-      <Note>On the canvas: scroll to move, pinch or ⌘-scroll to zoom, F to fit, ⌘K opens this bar.</Note>
+      </Group>
+      <Note>Solid with moving dots: working. Dashed: idle or waiting. The out port shows how the last run went.</Note>
+      <Note>On the canvas: scroll to move, pinch or ⌘-scroll to zoom, F to fit, ⌘Z to undo, ⌘K to search.</Note>
       <Actions><Btn quiet onClick={signOut}>Sign out</Btn></Actions>
     </>
   );
 }
 
 // ------------------------------------------------------------------ the plan per kind
+// Each plan: figs (the overview's figure pair), actions (what you'd do, the main one first:
+// { key, label, icon, primary, tone, onClick | href, disabled }) and doors (its sections).
+
+const act = (key, label, icon, more = {}) => ({ key, label, icon, ...more });
 
 /** A Bridge site's repository. */
 function siteRepoPlan(b, g, nav) {
   const p = S.projects.get(b.project), m = b.m, run = p?.runs?.[0];
   const gh = `https://github.com/${b.project}`;
-  if (!p?.loaded || !m) return { actions: [<Tile key="load" icon={<Ring spin sm />} value="Reading" label="From GitHub" disabled />, <Tile key="gh" tone="ink" icon={I.repo} value="GitHub" label="Repository" href={gh} />], doors: [canvasDoor(b, g)] };
+  if (!p?.loaded || !m) return { actions: [act("load", "Reading from GitHub…", I.sync, { disabled: true, tone: "run" }), act("gh", "Open on GitHub", I.repo, { href: gh })], doors: [canvasDoor(b, g)] };
   const url = liveUrl(p);
   const hb = g.blocks.get(`h:${p.full}`);
   const h = historyDoor(p);
   const r = p.report;
+  const at = run && (run.run_started_at || run.created_at);
   const actions = [
-    m.running ? <Tile key="sync" tone="run" icon={<Ring spin sm c="busy" />} value={<Sw className="t-text">{m.since ? since(m.since) : "0:00"}</Sw>} label={`${m.step.split(" ")[0]}…`} name={`Syncing: ${m.step}`} />
-      : m.why ? <Tile key="sync" tone="err" icon={I.sync} value="Retry" label={m.why} onClick={() => sync([p.full])} />
-      : <Tile key="sync" tone="ink" icon={I.sync} value="Sync now" short="Sync" label={run ? agoShort(run.run_started_at || run.created_at) : "Not yet"} onClick={() => sync([p.full])} />,
-    m.why && run ? <Tile key="log" icon={I.log} value="Run log" label="What failed" href={run.html_url} /> : <Tile key="view" icon={I.out} value="View site" short="View" label={host(url)} href={url} />,
+    m.running ? act("sync", <>{`${m.step.split(" ")[0]}…`} <Sw className="">{m.since ? since(m.since) : "0:00"}</Sw></>, null, { tone: "run", disabled: true, name: `Syncing: ${m.step}` })
+      : m.why ? act("sync", "Try again", I.sync, { primary: true, tone: "err", onClick: () => sync([p.full]) })
+      : act("sync", "Sync now", I.sync, { primary: true, onClick: () => sync([p.full]) }),
+    m.why && run ? act("log", "Run log", I.log, { href: run.html_url }) : act("view", "View site", I.out, { href: url }),
   ];
+  const figs = [[at ? short(at) : "–", at ? "since the last sync" : "no syncs yet"], [p.paused ? "Paused" : m.running ? since(m.since) : countdown(), p.paused ? "auto-sync is off" : m.running ? m.step.toLowerCase() : "until the next check", true]];
   const doors = [
-    { key: "sync", title: "Sync", icon: I.clock, Body: SyncSection, value: p.paused ? "Paused" : m.running ? m.step.split(" ")[0] : <Sw className="t-text">{countdown()}</Sw>, label: p.paused ? "Auto-sync off" : m.running ? "Live stays up" : "Next check", dot: m.state[0] === "ok" ? undefined : m.state[0] || undefined, name: `Sync: ${p.paused ? "paused" : m.running ? m.step : `next check in ${countdown()}`}` },
+    { key: "sync", title: "Sync", icon: I.clock, Body: SyncSection, value: p.paused ? "Paused" : m.running ? m.step.split(" ")[0] : countdown(), label: p.paused ? "Auto-sync off" : m.running ? "Live stays up" : "Next check", dot: m.state[0] === "ok" ? undefined : m.state[0] || undefined, name: `Sync: ${p.paused ? "paused" : m.running ? m.step : `next check in ${countdown()}`}` },
     { key: "history", title: "History", icon: I.log, Body: HistorySection, ...h },
-    { key: "pages", title: "Pages", icon: I.pages, k: "design", Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", short: r ? String(r.pages.length) : undefined, label: r ? `${pub(r)?.cmsCollections ?? 0} CMS` : "After export" },
+    { key: "pages", title: "Pages", icon: I.pages, Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${pub(r)?.cmsCollections ?? 0} CMS` : "After export" },
     codeDoor(b),
     linksDoor(b),
     hb ? siteDomainsDoor(p, hb) : null,
-    { key: "settings", title: "Settings", icon: I.key, Body: SettingsSection, value: onVercel(p) ? "Vercel" : "Pages", label: "Host, project" },
+    { key: "settings", title: "Settings", icon: I.key, Body: SettingsSection, value: onVercel(p) ? "Vercel" : "GitHub Pages", label: "Host, project" },
     peopleDoor(b),
     canvasDoor(b, g),
   ];
-  return { actions, doors };
+  return { figs, actions, doors };
 }
 
 /** Any other repository. */
@@ -1024,34 +1042,36 @@ function repoPlan(b, g, nav) {
   const d = S.linkRepos.get(b.full);
   const url = i?.liveUrl || i?.deploys?.find((x) => x.state === "success")?.url;
   const actions = [];
-  if (!i?.loaded) actions.push(<Tile key="load" icon={<Ring spin sm />} value="Reading" label="From GitHub" disabled />);
-  actions.push(url ? <Tile key="view" tone="ink" icon={I.out} value="View site" short="View" label={host(url)} href={url} />
-    : <Tile key="gh" tone="ink" icon={I.repo} value="GitHub" label={i?.loaded ? (i.private ? "Private" : "Public") : "Repository"} href={`https://github.com/${b.full}`} />);
-  if (d?.links.pull.length > 0) actions.push(<Tile key="pull" icon={I.sync} value="Copy now" label="From linked" onClick={() => pull(b.full)} />);
+  if (!i?.loaded) actions.push(act("load", "Reading from GitHub…", I.sync, { disabled: true, tone: "run" }));
+  if (d?.links.pull.length > 0) actions.push(act("pull", "Copy now", I.sync, { onClick: () => pull(b.full) }));
+  actions.push(url ? act("view", "View site", I.out, { href: url, primary: true }) : act("gh", "Open on GitHub", I.repo, { href: `https://github.com/${b.full}`, primary: true }));
+  const figs = i?.loaded && !i.err ? [[i.version || short(i.pushedAt), i.version ? "version" : "since the last push"], [i.private ? "Private" : "Public", i.branch ? `on ${i.branch}` : "repository"]] : null;
   const doors = [
     codeDoor(b),
     actionsDoor(b),
-    { key: "hosting", title: "Hosting", icon: i?.host ? kindIcon(i.host) : I.globe, k: "host", Body: HostingSection, dot: h?.st, value: !i?.loaded ? "…" : i.host === "vercel" ? "Vercel" : i.host === "pages" ? "Pages" : "None", label: url ? host(url) : i?.loaded ? "Not hosted" : "Reading" },
+    { key: "hosting", title: "Hosting", icon: i?.host ? kindIcon(i.host) : I.globe, Body: HostingSection, dot: h?.st, value: !i?.loaded ? "…" : i.host === "vercel" ? "Vercel" : i.host === "pages" ? "GitHub Pages" : "None", label: url ? host(url) : i?.loaded ? "Not hosted" : "Reading" },
     dataDoor(b, g),
     linksDoor(b),
     peopleDoor(b),
     canvasDoor(b, g),
   ];
-  return { actions, doors };
+  return { figs, actions, doors };
 }
 
 function framerPlan(b, g, nav) {
   const p = b.projects.map((f) => S.projects.get(f)).find((x) => x?.report) || S.projects.get(b.projects[0]);
   const r = p?.report, info = pub(r);
-  const actions = [<Tile key="view" tone="ink" icon={I.out} value="View site" short="View" label={host(b.url)} href={b.url} />];
-  if (b.loose) actions.push(<Tile key="connect" size="w2" k="code" icon={I.repo} value="Connect" label="To a repository" onClick={() => nav.newFrom(b, "repo")} name="Connect to a repository" />);
-  else if (p) actions.push(<Tile key="repo" k="code" icon={I.repo} value={p.full.split("/")[1]} label="Exports to" onClick={() => nav.block(`r:${p.full}`)} />);
+  const actions = [];
+  if (b.loose) actions.push(act("connect", "Connect to a repository", I.repo, { onClick: () => nav.newFrom(b, "repo") }));
+  else if (p) actions.push(act("repo", `Open ${p.full.split("/")[1]}`, I.repo, { onClick: () => nav.block(`r:${p.full}`) }));
+  actions.push(act("view", "View site", I.out, { href: b.url, primary: true }));
+  const figs = !b.loose && r ? [[info?.publishedAt ? short(info.publishedAt) : "–", "since the last publish"], [String(r.pages.length), r.pages.length === 1 ? "page" : "pages"]] : null;
   const doors = [
-    { key: "publish", title: "Publish", icon: I.clock, Body: PublishSection, value: b.loose ? "Not yet" : info?.build ? `Build ${info.build}` : "–", short: info?.build ? info.build : undefined, label: b.loose ? "Connect first" : r?.exportedAt ? `Exported ${short(r.exportedAt)}` : "Waiting" },
-    b.loose ? null : { key: "pages", title: "Pages", icon: I.pages, Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", short: r ? String(r.pages.length) : undefined, label: r ? `${r.files} files` : "After export" },
+    { key: "publish", title: "Publish", icon: I.clock, Body: PublishSection, value: b.loose ? "Not yet" : info?.build ? `Build ${info.build}` : "–", label: b.loose ? "Connect first" : r?.exportedAt ? `Exported ${agoShort(r.exportedAt).toLowerCase()}` : "Waiting" },
+    b.loose ? null : { key: "pages", title: "Pages", icon: I.pages, Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${r.files} files` : "After export" },
     canvasDoor(b, g),
   ];
-  return { actions, doors };
+  return { figs, actions, doors };
 }
 
 function hostPlan(b, g, nav) {
@@ -1060,36 +1080,40 @@ function hostPlan(b, g, nav) {
   const url = proj?.loaded ? liveUrl(proj) : i?.liveUrl || i?.deploys?.find((d) => d.state === "success")?.url || (b.sub && `https://${b.sub}`);
   const vercel = b.type === "vercel";
   const link = proj?.loaded && vercel && !proj.vercelLinked;
-  const checkedAt = proj?.liveCheckedAt;
   const actions = [];
-  if (link) actions.push(<Tile key="link" tone="ink" icon={I.vercel} value="Link" label="To Vercel" href={vercelImportUrl(proj.full)} name="Link to Vercel" />);
-  if (url) actions.push(<Tile key="view" tone={link ? undefined : "ink"} icon={I.out} value="View site" short="View" label={host(url)} href={url} />);
-  actions.push(<Tile key="check" icon={I.sync} value="Check" label={checkedAt ? agoShort(checkedAt) : "Is it up?"} onClick={() => (proj ? refreshProject(proj.full) : loadRepo(b.full)).then(() => say(`Checked ${b.name}`))} name="Check now" />);
-  if (url) actions.push(<Tile key="copy" icon={I.copy} value="Copy" label="The address" onClick={() => copyText(url)} name="Copy the address" />);
+  actions.push(act("check", "Check now", I.sync, { onClick: () => (proj ? refreshProject(proj.full) : loadRepo(b.full)).then(() => say(`Checked ${b.name}`)) }));
+  if (url) actions.push(act("copy", "Copy address", I.copy, { onClick: () => copyText(url) }));
+  if (url) actions.push(act("view", "View site", I.out, { href: url, primary: !link }));
+  if (link) actions.push(act("link", "Link to Vercel", I.vercel, { href: vercelImportUrl(proj.full), primary: true }));
+  const deploys = i?.deploys || [];
+  const days = (b.perDay || []).reduce((a, n) => a + n, 0);
+  const figs = deploys.length || days ? [[String(days), "deploys in 14 days"], [`${deploys.filter((d) => d.state === "success" || d.state === "inactive").length} of ${deploys.length}`, "succeeded"]] : null;
   const token = vercel && hasVercelToken();
   const vd = token && known("vdomains", b.full).value, ve = token && known("venv", b.full);
   const doors = [
     deploysDoor(b),
     proj ? siteDomainsDoor(proj, b)
-      : token ? { key: "domains", title: "Domains", icon: I.domain, k: "address", Body: VercelDomains, want: () => ask("vdomains", b.full), value: vd ? String(vd.length) : "…", label: vd ? (vd.length === 1 ? "domain" : "domains") : "Reading" } : null,
+      : token ? { key: "domains", title: "Domains", icon: I.domain, Body: VercelDomains, want: () => ask("vdomains", b.full), value: vd ? String(vd.length) : "…", label: vd ? (vd.length === 1 ? "domain" : "domains") : "Reading" } : null,
     token ? { key: "settings", title: "Settings", icon: I.key, Body: EnvSection, want: () => ask("venv", b.full), value: ve.value ? String(ve.value.length) : ve.value === null ? "–" : "…", label: "Variables" } : null,
     dataDoor(b, g),
     canvasDoor(b, g),
   ];
-  return { actions, doors };
+  return { figs, actions, doors };
 }
 
 function domainPlan(b, g, nav) {
   const url = `https://${b.domain}`;
-  const actions = [<Tile key="view" tone="ink" icon={I.out} value="View site" short="View" label={b.domain} href={url} />];
+  const actions = [];
   if (b.plain) {
-    actions.push(<Tile key="check" icon={I.sync} value="Check" label="Is it up?" onClick={() => loadRepo(b.full).then(() => say(`Checked ${b.domain}`))} name="Check now" />);
+    actions.push(act("check", "Check now", I.sync, { onClick: () => loadRepo(b.full).then(() => say(`Checked ${b.domain}`)) }));
+    actions.push(act("view", "View site", I.out, { href: url, primary: true }));
     return { actions, doors: [{ key: "checks", title: "Checks", icon: I.heart, Body: ChecksSection, value: b.dataDown ? "Partly" : b.st === "ok" ? "Answering" : "Not yet", label: b.dataDown ? "Data is down" : "Its homepage" }, canvasDoor(b, g)] };
   }
   const p = S.projects.get(b.project), c = domainChecks.get(`${b.project} ${b.domain}`);
-  actions.push(<Tile key="check" icon={I.sync} value="Check" label={c?.at ? agoShort(c.at) : "Its DNS"} onClick={() => recheck(p, b.domain)} name="Check its DNS" />);
+  actions.push(act("check", "Check its DNS", I.sync, { onClick: () => recheck(p, b.domain) }));
+  actions.push(act("view", "View site", I.out, { href: url, primary: true }));
   const doors = [
-    { key: "records", title: "Records", icon: I.domain, Body: RecordsSection, value: !c ? "…" : c.ok ? "All set" : n_(c.records.length, "record"), short: c && !c.ok ? String(c.records.length) : undefined, label: !c ? "Checking" : c.ok ? "Nothing to do" : `At ${c.provider}`.replace("your domain's DNS provider", "your DNS") },
+    { key: "records", title: "Records", icon: I.domain, Body: RecordsSection, value: !c ? "…" : c.ok ? "All set" : n_(c.records.length, "record"), label: !c ? "Checking" : c.ok ? "Nothing to do" : `At ${c.provider}`.replace("your domain's DNS provider", "your DNS") },
     { key: "checks", title: "Checks", icon: I.lock, Body: ChecksSection, value: c?.ok ? "HTTPS" : "DNS", label: !c ? "Checking" : c.ok ? "Follows DNS" : "Not set up" },
     canvasDoor(b, g),
   ];
@@ -1099,31 +1123,27 @@ function domainPlan(b, g, nav) {
 function supabasePlan(b, g, nav) {
   const s = b.s, u = s?.usage;
   const dash = `https://supabase.com/dashboard/project/${b.ref}`;
-  const open = <Tile key="open" icon={I.out} value="Open" label="Supabase" href={dash} name="Open in Supabase" />;
+  const open = act("open", "Open in Supabase", I.out, { href: dash });
   if (!hasSupabaseToken()) return { actions: [open], doors: [{ key: "connect", title: "Connect", icon: I.key, Body: SupabaseConnectSection, value: "Token", label: "To see it" }, canvasDoor(b, g)] };
-  const checking = !s || (!s.health && !s.err);
   const svc = s?.health?.services || [];
   const up = svc.filter((x) => x.healthy).length;
   const t = known("tables", b.ref).value;
-  const actions = [
-    <Tile key="check" tone="ink" icon={checking ? <Ring spin sm /> : I.sync} value="Check now" short="Check" label={s?.checkedAt ? agoShort(s.checkedAt).replace("Just now", "Checked now") : "Checking"}
-      onClick={() => { loadSupabase(b.ref, { usage: true }); say("Checking", "busy"); }} name="Check now" />,
-    open,
-  ];
+  const actions = [open, act("check", "Check now", I.sync, { primary: true, onClick: () => { loadSupabase(b.ref, { usage: true }); say("Checking", "busy"); } })];
+  const figs = u ? [[String(u.users), u.users === 1 ? "person" : "people"], [String(u.active7), "active this week"]] : null;
   const doors = [
     { key: "health", title: "Health", icon: I.heart, Body: HealthSection, dot: b.st, value: svc.length ? `${up} of ${svc.length}` : b.words, label: svc.length ? "answering" : "Services" },
-    u && { key: "tables", title: "Tables", icon: I.data, Body: TablesSection, want: () => ask("tables", b.ref), value: n_(u.tables, "table"), short: String(u.tables), label: t?.[0] ? `Most: ${t[0].name}` : "In public" },
+    u && { key: "tables", title: "Tables", icon: I.data, Body: TablesSection, want: () => ask("tables", b.ref), value: n_(u.tables, "table"), label: t?.[0] ? `Most: ${t[0].name}` : "In public" },
     u && { key: "signin", title: "Sign-in", icon: I.key, Body: SignInSection, value: String(u.active7), label: "this week" },
-    u && { key: "jobs", title: "Jobs", icon: I.jobs, Body: JobsSection, dot: u.jobs ? (u.jobs.ran > u.jobs.ok ? "err" : "ok") : undefined, value: u.jobs ? n_(u.jobs.jobs, "job") : "None", short: u.jobs ? String(u.jobs.jobs) : undefined, label: u.jobs ? (u.jobs.ran > u.jobs.ok ? `${u.jobs.ran - u.jobs.ok} failed` : "None failed") : "No pg_cron" },
+    u && { key: "jobs", title: "Jobs", icon: I.jobs, Body: JobsSection, dot: u.jobs ? (u.jobs.ran > u.jobs.ok ? "err" : "ok") : undefined, value: u.jobs ? n_(u.jobs.jobs, "job") : "None", label: u.jobs ? (u.jobs.ran > u.jobs.ok ? `${u.jobs.ran - u.jobs.ok} failed` : "None failed") : "No pg_cron" },
     u && { key: "functions", title: "Functions", icon: I.bolt, Body: FunctionsSection, value: String((u.functions || 0) + (u.edge || 0)), label: `${u.edge || 0} edge` },
-    u && { key: "storage", title: "Storage", icon: I.pages, Body: StorageSection, value: n_(u.buckets || 0, "bucket"), short: String(u.buckets || 0), label: u.buckets ? "Files" : "Nothing stored" },
-    { key: "impact", title: "If it stops", head: "If it stops", icon: I.bolt, Body: ImpactSection, value: b.impact ? "Written" : "Not yet", label: b.impact ? "What stops" : "Say what stops" },
+    u && { key: "storage", title: "Storage", icon: I.pages, Body: StorageSection, value: n_(u.buckets || 0, "bucket"), label: u.buckets ? "Files" : "Nothing stored" },
+    { key: "impact", title: "If it stops", icon: I.bolt, Body: ImpactSection, value: b.impact ? "Written" : "Not yet", label: b.impact ? "What stops" : "Say what stops" },
     canvasDoor(b, g),
   ];
-  return { actions, doors };
+  return { figs, actions, doors };
 }
 
-/** The overview's live actions (Tiles) and its doorways, for block b. */
+/** The overview's figures, actions and doorways, for block b. */
 export function plan(b, g, nav) {
   const f = b.type === "framer" ? framerPlan
     : b.type === "repo" ? (b.project ? siteRepoPlan : repoPlan)
@@ -1131,11 +1151,5 @@ export function plan(b, g, nav) {
     : b.type === "domain" ? domainPlan
     : b.type === "supabase" ? supabasePlan : null;
   const r = f ? f(b, g, nav) : { actions: [], doors: [] };
-  return { actions: r.actions, doors: r.doors.filter(Boolean) };
+  return { figs: r.figs || null, actions: r.actions, doors: r.doors.filter(Boolean) };
 }
-
-/** A doorway's tile: its section's name on top, what's inside below; tapping opens it. */
-export const doorTile = (d, nav) => (
-  <Tile key={`door:${d.key}`} door icon={d.icon} k={d.k} head={d.head || d.title} dot={d.dot} value={d.value} short={d.short} label={d.label}
-    onClick={(e) => nav.section(d.key, e.currentTarget)} name={d.name || `${d.title}: ${[typeof d.value === "string" ? d.value : "", d.label].filter(Boolean).join(", ")}`} />
-);

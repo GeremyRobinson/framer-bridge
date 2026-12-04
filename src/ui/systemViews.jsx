@@ -1,7 +1,8 @@
 // Picking a Supabase project for a new block.
 
 import { useEffect, useState } from "react";
-import { S, say, addData, addWire } from "../lib/bridge.js";
+import { S, say, addData, removeData, addWire } from "../lib/bridge.js";
+import { record } from "../lib/undo.js";
 import { supa, loadSupabase, hasSupabaseToken } from "../lib/systems.js";
 import { Pick, Note, Err } from "./masters.jsx";
 import { I } from "./icons.jsx";
@@ -26,8 +27,10 @@ export function SupabasePick({ to, from, nav, g }) {
   const name = (target?.full || target?.name || "").split("/").pop().toLowerCase();
   const sorted = (list || []).slice().sort((a, b) => (b.name.toLowerCase() === name) - (a.name.toLowerCase() === name));
   const pick = (p) => {
+    const fresh = !S.data.some((d) => d.ref === p.ref);
     addData(p, to);
     if (from) addWire(from.id, `s:${p.ref}`);
+    if (fresh) record({ label: `Added ${p.name}`, undo: () => removeData(p.ref), redo: () => { addData(p, to); if (from) addWire(from.id, `s:${p.ref}`); loadSupabase(p.ref, { usage: true }); } });
     say(target ? `${p.name} now feeds ${target.name}` : from ? `Connected ${from.name} to ${p.name}` : `Added ${p.name}`);
     loadSupabase(p.ref, { usage: true });
     nav.block(`s:${p.ref}`);
@@ -35,7 +38,7 @@ export function SupabasePick({ to, from, nav, g }) {
   return (
     <>
       {target && <Note>Which Supabase project does {target.name} use?</Note>}
-      <div className="m-list">
+      <div className="list">
         {!list && !err && <Note>Loading your projects…</Note>}
         {sorted.map((p) => {
           const on = S.data.some((d) => d.ref === p.ref);

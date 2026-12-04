@@ -2,7 +2,7 @@
 // joined by cables. A Framer site feeds a repository; a repository is hosted on
 // GitHub Pages or Vercel and can copy folders into other repositories; a host serves
 // the site's domains; a Supabase project feeds the app that reads it. Blocks that are
-// joined form a project, drawn as a soft frame around them.
+// joined form a project, named by a tag above its first block.
 
 import { S, allLinks } from "./bridge.js";
 import { model, linkState, onVercel, liveUrl } from "./status.js";
@@ -12,29 +12,53 @@ import { host } from "./format.js";
 
 /**
  * What each kind of block is. cat: the kind of system, which sets its colour (never
- * green, amber or red, so a light always means health). to: what its cable can reach.
- * sizes: the widget sizes it comes in.
+ * green, amber or red, so a light always means health). title: its card's header.
+ * to: what its cable can reach. sizes: the card sizes it comes in (s: the header and its
+ * rows; m: adds the last run, or the figure; l: adds a chart). An address is always compact.
  */
 export const KINDS = {
-  framer: { name: "Framer site", cat: "design", to: ["repo"], sizes: ["s", "m"], what: "A published site. Bridge exports it into a repository whenever you publish." },
-  repo: { name: "GitHub repository", cat: "code", to: ["repo", "pages", "vercel"], sizes: ["s", "m", "l"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
-  pages: { name: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
-  vercel: { name: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
-  domain: { name: "Domain", cat: "address", to: ["repo", "supabase"], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
-  supabase: { name: "Supabase", cat: "data", to: ["pages", "vercel"], sizes: ["s", "m", "l"], what: "A database, sign-in and more. Bridge shows what it's used for and whether it's answering." },
+  framer: { name: "Framer site", title: "Framer", cat: "design", to: ["repo"], sizes: ["s", "m"], what: "A published site. Bridge exports it into a repository whenever you publish." },
+  repo: { name: "GitHub repository", title: "GitHub", cat: "code", to: ["repo", "pages", "vercel"], sizes: ["s", "m", "l"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
+  pages: { name: "GitHub Pages", title: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
+  vercel: { name: "Vercel", title: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
+  domain: { name: "Domain", title: "Address", cat: "address", to: ["repo", "supabase"], sizes: ["s"], what: "Your own address. Bridge shows the DNS records to add and checks them." },
+  supabase: { name: "Supabase", title: "Supabase", cat: "data", to: ["pages", "vercel"], sizes: ["s", "m", "l"], what: "A database, sign-in and more. Bridge shows what it's used for and whether it's answering." },
 };
-export const CATS = { design: "Design", code: "Code", host: "Hosting", data: "Data", address: "Address" };
+/** What each size adds, in words, for the size picker. */
+export const SIZE_WORDS = { s: "Small: the header and its rows", m: "Medium: adds the last run and the figure", l: "Large: adds a chart" };
 
 /** A cable is the colour of what flows through it: what its source block is. */
 export const cableKind = (a) => KINDS[a?.type]?.cat || "code";
 export const portKind = (type) => KINDS[type]?.cat || "";
 
-/** Widget sizes: a 210px square, twice as wide, or twice both ways, 16px apart. */
-export const UNIT = 210, SPACE = 16;
-export const SIZES = { s: [UNIT, UNIT], m: [UNIT * 2 + SPACE, UNIT], l: [UNIT * 2 + SPACE, UNIT * 2 + SPACE] };
-export const BLOCK_W = UNIT;
-export const defaultSize = (b) => (b.type === "supabase" ? "l" : (b.type === "vercel" || b.type === "pages") && b.perDay?.some(Boolean) ? "m" : "s");
-export const sizeOf = (b) => SIZES[b?.size || "s"];
+/** Cards are 256px wide; their height follows what's in them. An address is compact. */
+export const UNIT = 256;
+const GUESS = { s: 150, m: 250, l: 330 };
+/** Each card's measured [width, height] (the canvas measures them as they render). */
+export const measured = new Map();
+export const defaultSize = (b) => (b.type === "supabase" ? "l" : b.type === "repo" && b.project ? "m" : (b.type === "vercel" || b.type === "pages") && b.perDay?.some(Boolean) ? "m" : "s");
+export const isCompact = (b) => b?.type === "domain";
+export const sizeOf = (b) => measured.get(b?.id) || (isCompact(b) ? [232, 52] : [UNIT, GUESS[b?.size || "s"]]);
+
+/**
+ * The outcome an out port shows: "busy" while it runs, then "ok" or "err" for how its
+ * last run went. "" when nothing runs, or it's simply healthy (health is quiet).
+ */
+export function outcome(b) {
+  if (!b) return "";
+  if (b.type === "repo" && b.m) return b.m.running ? "busy" : b.m.state[0] === "err" ? "err" : b.m.cur ? (b.m.cur.s.check === "err" || b.m.cur.s.build === "err" || b.m.cur.s.deploy === "err" ? "err" : "ok") : "";
+  if ((b.type === "vercel" || b.type === "pages") && b.project) {
+    const p = S.projects.get(b.project), m = p?.loaded && model(p);
+    return !m ? "" : m.deploy === "busy" ? "busy" : m.deploy === "err" || m.live === "err" ? "err" : m.live === "ok" ? "ok" : "";
+  }
+  if (b.type === "vercel" || b.type === "pages") {
+    const d = b.info?.deploys?.[0];
+    if (b.st === "busy" && !b.dataDown) return "busy";
+    if (b.st === "err") return "err";
+    return d ? (d.state === "success" || d.state === "inactive" ? "ok" : ["failure", "error"].includes(d.state) ? "err" : "busy") : "";
+  }
+  return b.st === "err" ? "err" : "";
+}
 
 /** Domain checks, cached across renders: `${full} ${domain}` -> result of checkDomain. */
 export const domainChecks = new Map();
@@ -154,9 +178,9 @@ export function meaning(a, b) {
 // ------------------------------------------------------------------ where blocks sit
 
 const COLS = { framer: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
-const GAP_X = 80, GAP_Y = 32;
-/** Room between projects, for each frame's name above it. */
-export const FRAME = { pad: 0, top: 36 };
+const GAP_X = 96, GAP_Y = 40;
+/** Room between projects, for each project's tag above it. */
+export const FRAME = { pad: 0, top: 34 };
 const PROJECT_GAP = FRAME.top + 56;
 
 /** Blocks joined by cables, each set once: [[block, …], …], largest connections first. */
@@ -195,9 +219,10 @@ export function layout(blocks, links, saved = {}) {
   const place = (b, minY = 0) => {
     if (pos[b.id]) return pos[b.id];
     const c = col(b);
-    const y = Math.max(nextY[c], minY);
-    nextY[c] = y + sizeOf(b)[1] + GAP_Y;
-    return (pos[b.id] = { x: colX[c], y });
+    const y = Math.max(nextY[c], minY), h = sizeOf(b)[1];
+    nextY[c] = y + Math.max(h, 40) + GAP_Y;
+    // A compact card sits on the line of the card it comes from: its middle on their headers.
+    return (pos[b.id] = { x: colX[c], y: isCompact(b) ? Math.round(y + 20 - h / 2) : y });
   };
   const down = (b, y) => {
     for (const l of links.filter((x) => x.from === b.id)) {
@@ -232,19 +257,20 @@ export function layout(blocks, links, saved = {}) {
 }
 
 /**
- * Each project's name: { id, name, note, st, x, y }, a label just above its top-left
- * block, so it moves with the blocks. There's no box: cables already show what belongs together.
+ * Each project's tag: { id, name, note, st, x, y }, a small pill just above its top-left
+ * block, so it moves with the blocks: "issei-en · 4 systems".
  */
 export function frames(blocks, links, pos) {
   return components(blocks, links).filter((c) => c.length > 1).map((comp) => {
     const ps = comp.filter((b) => pos[b.id]);
     if (!ps.length) return null;
-    const first = ps.reduce((a, b) => (pos[b.id].y < pos[a.id].y - 4 || (Math.abs(pos[b.id].y - pos[a.id].y) <= 4 && pos[b.id].x < pos[a.id].x) ? b : a));
+    // Its first block: the top row's leftmost (a compact card sits a little higher on that row).
+    const first = ps.reduce((a, b) => (pos[b.id].y < pos[a.id].y - 24 || (Math.abs(pos[b.id].y - pos[a.id].y) <= 24 && pos[b.id].x < pos[a.id].x) ? b : a));
     const lead = comp.find((b) => b.type === "repo" && b.project) || comp.find((b) => b.type === "repo") || first;
     const st = worst(...comp.map((b) => b.st));
     return {
       id: comp.map((b) => b.id).sort()[0], name: lead.name, st,
-      note: `${comp.length} systems${st === "ok" ? ", all up" : st === "err" ? ", one needs a look" : comp.some((b) => b.dataDown) ? ", partly up" : ""}`,
+      note: `${comp.length} systems${st === "err" ? ((n) => ` · ${n} need${n === 1 ? "s" : ""} a look`)(comp.filter((b) => b.st === "err").length) : comp.some((b) => b.dataDown) ? " · partly up" : comp.some((b) => b.m?.running) ? " · syncing" : ""}`,
       x: pos[first.id].x, y: pos[first.id].y - FRAME.top,
     };
   }).filter(Boolean);

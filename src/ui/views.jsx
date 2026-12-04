@@ -1,18 +1,18 @@
-// The bar's steps outside a block: signing in, and making a new block (what it is, then
+// The island's steps outside a block: signing in, and making a new block (what it is, then
 // only what it must ask: a repository, a Supabase project, an address, a link's folders).
 // Each view gets the canvas graph (g) and nav; all reading and writing goes through lib/.
 
 import { useEffect, useState } from "react";
-import { S, say, setProject, setLinks, addRepo, addSite, addRepoSource, removeRepoSource, oneClick, signInWithGitHub, signInWithToken, parseRepo, addWire } from "../lib/bridge.js";
+import { S, say, setProject, setLinks, addRepo, addSite, removeSite, addRepoSource, removeRepoSource, oneClick, signInWithGitHub, signInWithToken, parseRepo, addWire, removeWire } from "../lib/bridge.js";
+import { record } from "../lib/undo.js";
 import { onVercel } from "../lib/status.js";
 import { connectSite, createLink, checkLink } from "../lib/actions.js";
 import { gh, friendly } from "../lib/github.js";
 import { addDomains, framerDomain, hasVercelToken, domainError, vercelApi } from "../lib/domains.js";
 import { KINDS } from "../lib/graph.js";
 import { host, normalizeDomain, suggestName } from "../lib/format.js";
-import { Ring, Dot, Btn, Actions, Inline, Widget, Callout, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Field, Note, Err, View, Head, useSteps } from "./masters.jsx";
-import { I, kindIcon } from "./icons.jsx";
-import { Chip } from "./Widgets.jsx";
+import { Spin, Dot, Btn, Actions, Inline, Group, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Search, Tile, Note, Err, View, Head, useSteps } from "./masters.jsx";
+import { I } from "./icons.jsx";
 import { SupabasePick } from "./systemViews.jsx";
 import { VercelConnect } from "./sections.jsx";
 import { Kinds } from "./controls.jsx";
@@ -21,7 +21,7 @@ import { loadRepo } from "../lib/systems.js";
 const BackHead = ({ title, note, onBack, nav }) => <Head back={onBack || nav.home} title={title} note={note} onClose={nav.close} />;
 /** The head while a long action runs: its progress in the lead, and Hide. */
 const RunHead = ({ title, state, nav }) => (
-  <Head lead={state === "running" ? <Ring spin sm c="busy" /> : <Dot st={state === "failed" ? "err" : "ok"} />} title={title} onClose={nav.close} closeLabel="Hide" />
+  <Head lead={state === "running" ? <Spin /> : <Dot st={state === "failed" ? "err" : "ok"} />} title={title} onClose={nav.close} closeLabel="Hide" />
 );
 
 // ------------------------------------------------------------------ signing in
@@ -38,15 +38,15 @@ export function SignIn() {
   };
   return (
     <div className="signin">
-      <Widget className="hero">
-        <div className="lead">{I.mark}</div>
-        <p className="t-figure">Bridge</p>
-        <p className="muted" style={{ marginTop: 6 }}>Connect your sites, code and hosting, and keep them in sync.</p>
-      </Widget>
-      {oneClick() && <Btn wide primary={!useToken} onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}>{I.github}Sign in with GitHub</Btn>}
+      <div className="hero">
+        <span className="mark">{I.mark}</span>
+        <p className="l">Bridge</p>
+        <p className="mu">Connect your sites, code and hosting, and keep them in sync.</p>
+      </div>
+      {oneClick() && <Btn wide primary={!useToken} onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Sign in with GitHub</Btn>}
       {useToken ? (
         <>
-          <Props><PropText k="GitHub token" icon={I.github} type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
+          <Props><PropText k="GitHub token" type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
           <Note>Create a token at <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Bridge" target="_blank" rel="noopener noreferrer">github.com</a> with repo and workflow. It stays in this browser.</Note>
           <Btn wide primary onClick={go} disabled={busy}>{busy ? "Checking…" : "Continue"}</Btn>
         </>
@@ -64,11 +64,11 @@ export function SignIn() {
 export function Welcome({ nav }) {
   return (
     <div className="signin">
-      <Widget className="hero">
-        <div className="lead">{I.github}</div>
-        <p className="t-figure">You're in</p>
-        <p className="muted" style={{ marginTop: 6 }}>Signed in as {S.me?.login}. Do you use Vercel too? Bridge can manage your sites' domains there.</p>
-      </Widget>
+      <div className="hero">
+        <span className="mark">{I.github}</span>
+        <p className="l">You're in</p>
+        <p className="mu">Signed in as {S.me?.login}. Do you use Vercel too? Bridge can manage your sites' domains there.</p>
+      </div>
       <VercelConnect />
       <Btn wide primary onClick={nav.close}>{hasVercelToken() ? "Continue" : "Not now"}</Btn>
       <Note>You can connect Vercel later from Connections.</Note>
@@ -123,14 +123,21 @@ export function Choose({ ui, nav, g, phone }) {
   const pickRepo = (full, isNew = false) => {
     if (fromSite) return nav.to("setup", { setup: { framerUrl: from.url, full, isNew } });
     if (from?.type === "repo") return nav.to("link", { link: { src: from.full, dest: full, isNew } });
+    const fresh = !S.looseRepos.includes(full);
     addRepoSource(full);
     if (from) addWire(from.id, `r:${full}`);
+    if (fresh) record({ label: `Added ${full.split("/")[1]}`, undo: () => { removeRepoSource(full); if (from) removeWire(from.id, `r:${full}`); }, redo: () => { addRepoSource(full); if (from) addWire(from.id, `r:${full}`); } });
     nav.block(`r:${full}`);
   };
   const addTyped = async () => {
     setErr("");
     try {
-      if (kind === "framer") { const url = addSite(typed); if (from) addWire(from.id, `f:${url}`); return nav.block(`f:${url}`); }
+      if (kind === "framer") {
+        const url = addSite(typed), id = `f:${url}`;
+        if (from) addWire(from.id, id);
+        record({ label: `Added ${host(url)}`, undo: () => { removeSite(url); if (from) removeWire(from.id, id); }, redo: () => { addSite(url); if (from) addWire(from.id, id); } });
+        return nav.block(id);
+      }
       if (kind === "domain") {
         const p = S.projects.get(from.project);
         setBusy(true);
@@ -145,7 +152,7 @@ export function Choose({ ui, nav, g, phone }) {
     <View head={<BackHead title={KINDS[kind].name} note={from ? `From ${from.name}` : "New block"} onBack={back} nav={nav} />}>
       {kind === "framer" || kind === "domain" ? (
         <>
-          <Props><PropText k={kind === "framer" ? "Published site" : "Domain"} icon={kindIcon(kind)} value={typed} onChange={setTyped} placeholder={kind === "framer" ? "yoursite.framer.website" : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
+          <Props><PropText k={kind === "framer" ? "Published site" : "Domain"} value={typed} onChange={setTyped} placeholder={kind === "framer" ? "yoursite.framer.website" : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
           <Note>{kind === "framer" ? "The address visitors see, not the editor link." : "Bridge then shows the DNS records to add where your domain is managed, and checks them."}</Note>
           {kind === "domain" && <DomainSuggest p={S.projects.get(from?.project)} onPick={setTyped} />}
           <Err>{err}</Err>
@@ -153,8 +160,8 @@ export function Choose({ ui, nav, g, phone }) {
         </>
       ) : (
         <>
-          <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
-          <div className="m-list">
+          <Search value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
+          <div className="list">
             {(fromSite || from?.type === "repo") && <Pick icon={I.plus} note={fromSite ? suggestName(from.url) : "Private"} onClick={() => pickRepo(null, true)}>New repository</Pick>}
             {repos.slice(0, 30).map((r) => <Pick key={r.id || r.full_name} icon={I.repo} note={r.private ? "Private" : "Public"} onClick={() => pickRepo(r.full_name)}>{r.full_name}</Pick>)}
             {!S.allRepos.length && <Note>{S.scanning ? "Loading your repositories…" : "No repositories found."}</Note>}
@@ -216,23 +223,23 @@ function VercelPick({ g, nav }) {
     setNone({ full, label, pages: info.host === "pages" });
   };
   const noDeploys = none && (
-    <Callout st="" title={`No Vercel deploys found for ${none.label}`}
-      more={<p className="t-note"><Inline onClick={() => nav.block(none.pages ? `h:${none.full}` : `r:${none.full}`, true)}>Open {none.pages ? "its GitHub Pages" : "the repository"}</Inline></p>}>
-      {none.pages ? "It's hosted on GitHub Pages instead. " : ""}Its repository is on the canvas now; its Vercel block appears once GitHub records a production deploy from Vercel.
-    </Callout>
+    <Group label={`No Vercel deploys found for ${none.label}`}>
+      <Note>{none.pages ? "It's hosted on GitHub Pages instead. " : ""}Its repository is on the canvas now; its Vercel block appears once GitHub records a production deploy from Vercel.</Note>
+      <Note><Inline onClick={() => nav.block(none.pages ? `h:${none.full}` : `r:${none.full}`, true)}>Open {none.pages ? "its GitHub Pages" : "the repository"}</Inline></Note>
+    </Group>
   );
   const query = q.trim().toLowerCase();
   if (token) {
     const shown = (list || []).filter((p) => !query || `${p.name} ${repoOf(p) || ""}`.toLowerCase().includes(query));
     return (
       <>
-        <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your Vercel projects" autoFocus label="Search your Vercel projects" />
-        <div className="m-list">
+        <Search value={q} onChange={setQ} placeholder="Search your Vercel projects" autoFocus label="Search your Vercel projects" />
+        <div className="list">
           {!list && <Note>Loading your Vercel projects…</Note>}
           {shown.map((p) => {
             const full = repoOf(p);
             return (
-              <Item key={p.id || p.name} under lead={<span className="c-host"><Chip type="vercel" /></span>} title={p.name}
+              <Item key={p.id || p.name} under lead={<Tile cat="host">{I.vercel}</Tile>} title={p.name}
                 note={busy && busy === full ? "Adding…" : [FRAMEWORKS[p.framework] || null, full || "Not connected to GitHub", full && there(full) && "on the canvas"].filter(Boolean).join(" · ")}
                 onClick={() => (full ? add(full, p.name) : setErr(`${p.name} isn't connected to a GitHub repository on Vercel, so Bridge can't follow its deploys.`))} />
             );
@@ -249,8 +256,8 @@ function VercelPick({ g, nav }) {
   return (
     <>
       {noDeploys || <Note>Pick the repository Vercel deploys. Bridge finds its Vercel deploys on GitHub, or connect Vercel to list your projects.</Note>}
-      <Field icon={I.search} value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
-      <div className="m-list">
+      <Search value={q} onChange={setQ} placeholder="Search your repositories" autoFocus label="Search your repositories" />
+      <div className="list">
         {repos.slice(0, 30).map((r) => <Pick key={r.id || r.full_name} icon={I.repo} note={busy === r.full_name ? "Adding…" : there(r.full_name) ? "On the canvas" : r.private ? "Private" : "Public"} onClick={() => add(r.full_name, r.full_name.split("/")[1])}>{r.full_name}</Pick>)}
         {!S.allRepos.length && <Note>{S.scanning ? "Loading your repositories…" : "No repositories found."}</Note>}
       </div>
@@ -298,10 +305,10 @@ export function Setup({ ui, nav }) {
   return (
     <View head={<BackHead title="Connect a site" onBack={() => nav.back()} nav={nav} />}>
       <Props>
-        <PropValue k="Framer site" icon={I.framer}>{host(s.framerUrl)}</PropValue>
-        {s.isNew ? <PropText k="New repository" icon={I.repo} value={name} onChange={setName} name="repo-name" /> : <PropValue k="Repository" icon={I.repo}>{s.full}</PropValue>}
+        <PropValue k="Framer site">{host(s.framerUrl)}</PropValue>
+        {s.isNew ? <PropText k="New repository" value={name} onChange={setName} name="repo-name" /> : <PropValue k="Repository">{s.full}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
-        {!vercel && <PropText k="Custom domain" icon={I.domain} value={domain} onChange={setDomain} placeholder="Optional" name="domain" />}
+        {!vercel && <PropText k="Custom domain" value={domain} onChange={setDomain} placeholder="Optional" name="domain" />}
       </Props>
       <Note>{vercel ? "A private repository is hosted on Vercel, since GitHub Pages on a private repository needs a paid GitHub plan. After the first sync, link it to Vercel with one click." : `Hosted free on GitHub Pages${domain ? "" : `, at ${S.me?.login?.toLowerCase()}.github.io/${s.isNew ? name || "…" : s.full?.split("/")[1]}`}. Bridge commits a sync workflow that checks for a new publish every 15 minutes.`}</Note>
       <Err>{err}</Err>
@@ -363,11 +370,11 @@ export function LinkSetup({ ui, nav }) {
   return (
     <View head={<BackHead title="Copy a folder" onBack={() => nav.back()} nav={nav} />}>
       <Props>
-        <PropValue k="From" icon={I.repo}>{s.src}</PropValue>
+        <PropValue k="From">{s.src}</PropValue>
         {branches === null ? <PropValue k="Branch">Loading…</PropValue>
           : <PropSelect k="Branch" value={branch} onChange={setBranch} name="branch" options={(branches.length ? branches : [""]).map((x) => [x, x || "Couldn't load branches"])} />}
         <PropText k="Folder to copy" value={from} onChange={onFrom} placeholder="Whole repository" name="path" />
-        {s.isNew ? <PropText k="New repository" icon={I.repo} value={name} onChange={setName} placeholder="new-repository" name="dest-name" /> : <PropValue k="To" icon={I.repo}>{s.dest}</PropValue>}
+        {s.isNew ? <PropText k="New repository" value={name} onChange={setName} placeholder="new-repository" name="dest-name" /> : <PropValue k="To">{s.dest}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
         <PropText k="Into folder" value={into} onChange={(v) => { setTouched(true); setInto(v); }} name="into" />
       </Props>

@@ -1,52 +1,100 @@
-// The canvas. On a desktop it fills the window: blocks joined by springy cables
-// (cables.js), which you can move and zoom around. Drag from a block's dot to another
-// block to connect them; only the blocks that can take the cable stay lit. Drop on
-// empty space for a new block. Drag a block to move it; drag across cables to tie them.
-// It moves like a design tool: scroll or drag empty space to pan, pinch or ⌘-scroll to
-// zoom, and on a touch screen a fling keeps gliding. On a phone the blocks stack instead.
+// The canvas. On a desktop it fills the window: cards joined by springy cables
+// (cables.js), which you can move and zoom around. Drag from a card's out port to another
+// card to connect them; only the cards that can take the cable stay lit. Drop on empty
+// space for a new block. Drag a card to move it (⌘Z puts it back); drag across cables to
+// tie them. It moves like a design tool: scroll or drag empty space to pan, pinch or
+// ⌘-scroll to zoom, and on a touch screen a fling keeps gliding. The toolbar at its foot
+// has select and hand, undo and redo, zoom and fit. On a phone the cards stack instead.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createCables } from "../lib/cables.js";
 import { S } from "../lib/bridge.js";
-import { KINDS, canLink, layout, frames, components, portKind, cableKind, sizeOf, UNIT } from "../lib/graph.js";
+import { canLink, layout, frames, components, cableKind, sizeOf, measured, UNIT } from "../lib/graph.js";
 import { store } from "../lib/store.js";
-import { Dot, Btn } from "./masters.jsx";
-import { Face } from "./Widgets.jsx";
+import { record, undo, redo, onUndo, undoState } from "../lib/undo.js";
+import { Btn, Round, Tag, Ic } from "./masters.jsx";
+import { BlockCard, EmptyCard } from "./Cards.jsx";
+import { plan } from "./sections.jsx";
+import { I } from "./icons.jsx";
 
-/** A block on the canvas: its widget face at its size, and dots on its sides to connect it. */
-export function Block({ b, x, y, sel, empty, style, extra = "" }) {
-  // A new block waiting for its kind, which the bar asks for.
-  if (empty) {
-    return (
-      <div className="blk empty" data-b={b.id} style={{ left: x, top: y, ...style }}>
-        <span className="plus t-figure" aria-hidden="true">+</span>
-        <p className="t-note">New block</p>
-      </div>
-    );
-  }
-  const k = KINDS[b.type];
-  const hasIn = true;
-  const cls = ["blk", b.type, `c-${k.cat}`, `size-${b.size}`, b.st === "err" && "err-c", b.st === "busy" && b.dataDown && "warn-c", sel && "sel"].filter(Boolean).join(" ");
+const PAD = 60;
+/** Where the canvas keeps clear of the island above and the toolbar below. */
+const TOP = 72, FOOT = 72;
+/** The side panel's width, with its margin: the canvas flies blocks clear of it. */
+export const PANEL_W = 360;
+
+/** Undo's state, for the toolbar. */
+const useUndo = () => {
+  const [, bump] = useState(0);
+  useEffect(() => onUndo(() => bump((x) => x + 1)), []);
+  return undoState();
+};
+
+/**
+ * Toolbar: floating at the canvas's foot, 40px tall with 4px inside. Select and hand,
+ * undo and redo, zoom out, the zoom, zoom in, fit.
+ */
+function Toolbar({ mode, setMode, zoom, onZoom, onFit }) {
+  const u = useUndo();
   return (
-    <div className={cls + extra} data-b={b.id} style={{ left: x, top: y, ...style }}>
-      {hasIn && <button type="button" className="m-port in" data-in={b.id} aria-label={`Connect to ${b.name}`} tabIndex={-1} />}
-      <Face b={b} />
-      {k.to.length > 0 && <button type="button" className={`m-port out k-${portKind(b.type)}`} data-out={b.id} aria-label={`Connect ${b.name} to another block`} tabIndex={-1} />}
+    <div className="toolbar" role="toolbar" aria-label="Canvas">
+      <Round label="Select (V)" on={mode === "select"} onClick={() => setMode("select")}>{I.pointer}</Round>
+      <Round label="Hand (H)" on={mode === "hand"} onClick={() => setMode("hand")}>{I.hand}</Round>
+      <span className="sep" />
+      <Round label={u.canUndo ? `Undo: ${u.last} (⌘Z)` : "Undo (⌘Z)"} disabled={!u.canUndo} onClick={undo}>{I.undo}</Round>
+      <Round label={u.canRedo ? `Redo: ${u.next} (⇧⌘Z)` : "Redo (⇧⌘Z)"} disabled={!u.canRedo} onClick={redo}>{I.redo}</Round>
+      <span className="sep" />
+      <Round label="Zoom out" onClick={() => onZoom(1 / 1.25)}>{I.minus}</Round>
+      <span className="zoom" aria-label="Zoom">{Math.round(zoom * 100)}%</span>
+      <Round label="Zoom in" onClick={() => onZoom(1.25)}>{I.plus}</Round>
+      <Round label="Fit everything (F)" onClick={onFit}>{I.fit}</Round>
     </div>
   );
 }
 
-const PAD = 60;
+/** Menu: a card's ••• menu: Details, then what you can do with it. */
+function Menu({ at, b, g, nav, onClose }) {
+  const acts = plan(b, g, nav).actions.filter((a) => !a.disabled);
+  useEffect(() => {
+    const away = (e) => { if (!e.target.closest(".menu")) onClose(); };
+    const key = (e) => e.key === "Escape" && onClose();
+    setTimeout(() => addEventListener("pointerdown", away), 0);
+    addEventListener("keydown", key);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key); };
+  }, []);
+  const go = (f) => () => { onClose(); f(); };
+  return (
+    <div className="menu" role="menu" style={{ left: Math.max(8, Math.min(at.x - 200, innerWidth - 228)), top: at.y + 6 }}>
+      <button type="button" role="menuitem" onClick={go(() => nav.block(b.id))}>Details<Ic>{I.panel}</Ic></button>
+      {acts.map((a) => a.href
+        ? <a key={a.key} role="menuitem" href={a.href} target="_blank" rel="noopener noreferrer" onClick={onClose}>{a.label}<Ic>{a.icon || I.out}</Ic></a>
+        : <button key={a.key} type="button" role="menuitem" onClick={go(a.onClick)}>{a.label}<Ic>{a.icon || I.sync}</Ic></button>)}
+    </div>
+  );
+}
 
 export function Canvas({ g, ui, nav, out }) {
   const login = S.me?.login || "local";
   const posKey = `framer-bridge:positions:${login}`;
   const [saved, setSaved] = useState(() => store.json(posKey, {}));
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  /** Put a block at p, or back where the layout puts it (p undefined). */
+  const savePos = useCallback((id, p) => {
+    const next = { ...savedRef.current };
+    if (p) next[id] = p; else delete next[id];
+    savedRef.current = next;
+    setSaved(next); store.set(posKey, JSON.stringify(next));
+  }, [posKey]);
   const pending = ui.pending;
   const screen = useRef(null), map = useRef(null), svg = useRef(null), cables = useRef(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const viewRef = useRef(view);
   viewRef.current = view;
+  const [mode, setMode] = useState("select");
+  const [menu, setMenu] = useState(null);
+  // Cards are measured as they render; the layout follows their real heights.
+  const [dimsV, setDimsV] = useState(0);
   const pos = useMemo(() => {
     const p = layout(g.blocks, g.links, saved);
     if (pending) {
@@ -54,14 +102,13 @@ export function Canvas({ g, ui, nav, out }) {
       // from, else in the first free spot of the first column.
       const from = pending.from && p[pending.from];
       const fromW = pending.from ? sizeOf(g.blocks.get(pending.from))[0] : UNIT;
-      const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 24 || x > q.x + w + 24 || y + UNIT < q.y - 44 || y > q.y + h + 24; });
+      const clear = (x, y) => Object.entries(p).every(([id, q]) => { const [w, h] = sizeOf(g.blocks.get(id)); return x + UNIT < q.x - 24 || x > q.x + w + 24 || y + 140 < q.y - 44 || y > q.y + h + 24; });
       let spot = pending.x != null ? { x: pending.x, y: pending.y } : null;
-      if (!spot && from) { spot = { x: from.x + fromW + 80, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 130; }
+      if (!spot && from) { spot = { x: from.x + fromW + 96, y: from.y }; while (!clear(spot.x, spot.y)) spot.y += 130; }
       // From the bar's +: the middle of what's on screen, nudged clear of other blocks.
       if (!spot && screen.current) {
         const v = viewRef.current, el = screen.current;
-        const c = { x: Math.round((el.clientWidth / 2 - v.x) / v.k - UNIT / 2), y: Math.round((el.clientHeight / 2 + 40 - v.y) / v.k - UNIT / 2) };
-        // The nearest clear spot to the middle, searching outward in rings.
+        const c = { x: Math.round((el.clientWidth / 2 - v.x) / v.k - UNIT / 2), y: Math.round((el.clientHeight / 2 - v.y) / v.k - 70) };
         spot = c;
         search: for (let r = 1; r < 20 && !clear(spot.x, spot.y); r++) {
           for (let a = 0; a < 16; a++) {
@@ -74,42 +121,61 @@ export function Canvas({ g, ui, nav, out }) {
       p[pending.id] = spot;
     }
     return p;
-  }, [g, saved, pending]);
+  }, [g, saved, pending, dimsV]);
   const [drag, setDrag] = useState(null); // moving a block: { id, x, y }
   const [linking, setLinking] = useState(null); // drawing a cable: { from, a: {x,y}, p: {x,y}, over }
   const touched = useRef(false);
 
-  // Where everything is, with a block being dragged where it's being dragged.
   const at = (id) => (drag?.id === id ? drag : pos[id]);
   const all = [...g.blocks.values()];
   const bounds = useMemo(() => {
-    const ps = Object.entries(pos).map(([id, p]) => { const [w, h] = sizeOf(g.blocks.get(id)); return { r: p.x + w, b: p.y + h }; });
+    const ps = Object.entries(pos).map(([id, p]) => { const [w, h] = sizeOf(g.blocks.get(id)); return { l: p.x, t: p.y - 34, r: p.x + w, b: p.y + h }; });
     return { w: Math.max(400, ...ps.map((p) => p.r)) + PAD, h: Math.max(300, ...ps.map((p) => p.b)) + PAD };
   }, [pos, g]);
-  const boxes = frames(g.blocks, g.links, drag ? { ...pos, [drag.id]: drag } : pos);
+  const tags = frames(g.blocks, g.links, drag ? { ...pos, [drag.id]: drag } : pos);
+
+  // Measure every card after it renders; lay out again when one changes height.
+  useLayoutEffect(() => {
+    let moved = false;
+    for (const el of map.current?.querySelectorAll(":scope > .card[data-b]") || []) {
+      const id = el.dataset.b; if (id === "pending") continue;
+      const was = measured.get(id), w = el.offsetWidth, h = el.offsetHeight;
+      if (!was || was[0] !== w || Math.abs(was[1] - h) > 1) { measured.set(id, [w, h]); moved = true; }
+    }
+    if (moved) setDimsV((v) => v + 1);
+  });
 
   // ---------------------------------------------------------------- moving around
+  const panelW = () => (ui.sel && innerWidth > 600 ? PANEL_W : 0);
+  /** Everything in view (F, the toolbar's fit). */
   const fit = useCallback(() => {
     const el = screen.current; if (!el) return;
-    const W = el.clientWidth, H = el.clientHeight - 90;
-    const k = Math.max(0.35, Math.min(1, (W - 80) / bounds.w, (H - 40) / bounds.h));
-    setView({ k, x: (W - bounds.w * k) / 2, y: 90 + Math.max(20, (H - bounds.h * k) / 2) });
-  }, [bounds]);
-  useLayoutEffect(() => { if (!touched.current) fit(); }, [fit, all.length]);
+    const W = el.clientWidth - panelW(), H = el.clientHeight - TOP - FOOT;
+    const k = Math.max(0.3, Math.min(1, (W - 64) / bounds.w, (H - 16) / bounds.h));
+    setView({ k, x: (W - bounds.w * k) / 2, y: TOP + Math.max(8, (H - bounds.h * k) / 2) });
+  }, [bounds, ui.sel]);
+  /** Where it starts: as wide as the window allows, from the top; scroll for the rest. */
+  const home = useCallback(() => {
+    const el = screen.current; if (!el) return;
+    const W = el.clientWidth - panelW(), H = el.clientHeight - TOP - FOOT;
+    const k = Math.max(0.5, Math.min(1, (W - 64) / bounds.w));
+    setView({ k, x: Math.max(32, (W - bounds.w * k) / 2), y: TOP + 8 + Math.max(0, (H - bounds.h * k) / 2) });
+  }, [bounds, ui.sel]);
+  useLayoutEffect(() => { if (!touched.current) home(); }, [home, all.length, dimsV]);
 
-  // Picking a block from the bar (a project's dot or widget, a search result, a problem) flies it into
-  // view, just under the bar, at a size you can read.
+  // Picking a block (a project's dot, a search result, a problem) flies it into view,
+  // clear of the island above and the panel beside it, at a size you can read.
   const [flying, setFlying] = useState(false);
   const flyTo = useCallback((id) => {
     const el = screen.current, p = pos[id], b = g.blocks.get(id);
     if (!el || !p || !b) return;
-    const [w, h] = sizeOf(b), W = el.clientWidth, H = el.clientHeight;
-    const k = Math.min(Math.max(viewRef.current.k, 0.8), 1, (W - 40) / (w + 80), (H - 200) / (h + 40));
+    const [w, h] = sizeOf(b), W = el.clientWidth - panelW(), H = el.clientHeight;
+    const k = Math.min(Math.max(viewRef.current.k, 0.85), 1, (W - 40) / (w + 80), (H - 200) / (h + 40));
     touched.current = true;
     setFlying(true);
-    setView({ k, x: Math.round(W / 2 - (p.x + w / 2) * k), y: Math.round(150 - p.y * k) });
+    setView({ k, x: Math.round(W / 2 - (p.x + w / 2) * k), y: Math.round(Math.max(TOP + 40, H / 2 - (p.y + h / 2) * k)) });
     setTimeout(() => setFlying(false), 750);
-  }, [pos, g]);
+  }, [pos, g, ui.sel]);
   useEffect(() => { if (ui.fly && ui.sel) flyTo(ui.sel); }, [ui.fly]);
   const glide = useRef(0);
   const stopGlide = () => { cancelAnimationFrame(glide.current); glide.current = 0; };
@@ -120,10 +186,12 @@ export function Canvas({ g, ui, nav, out }) {
     touched.current = true;
     setView({ k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k });
   };
+  const zoomMid = (f) => { const el = screen.current; zoomAt(viewRef.current.k * f, (el.clientWidth - panelW()) / 2, el.clientHeight / 2); };
+  const refit = () => { touched.current = true; fit(); };
   useEffect(() => {
     const el = screen.current;
     const wheel = (e) => {
-      if (e.target.closest(".island")) return;
+      if (e.target.closest(".island, .toolbar, .menu")) return;
       e.preventDefault();
       stopGlide();
       touched.current = true;
@@ -144,36 +212,40 @@ export function Canvas({ g, ui, nav, out }) {
     };
     for (const t of ["gesturestart", "gesturechange"]) el.addEventListener(t, gesture);
     const key = (e) => {
-      if (e.target.closest("input, textarea, select")) return;
+      if (e.target.closest("input, textarea, select, .island, .panel")) return;
       const mod = e.metaKey || e.ctrlKey, down = e.type === "keydown";
       const mid = [el.clientWidth / 2, el.clientHeight / 2];
       if (down && mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomAt(viewRef.current.k * 1.25, ...mid); }
       else if (down && mod && e.key === "-") { e.preventDefault(); zoomAt(viewRef.current.k / 1.25, ...mid); }
       else if (down && mod && e.key === "0") { e.preventDefault(); zoomAt(1, ...mid); }
-      else if (down && !mod && (e.key === "f" || e.key === "F" || e.key === "!")) { touched.current = false; fit(); }
-      if (e.code === "Space") el.classList.toggle("hand", down);
+      else if (down && !mod && (e.key === "f" || e.key === "F" || e.key === "!")) refit();
+      else if (down && !mod && (e.key === "v" || e.key === "V")) setMode("select");
+      else if (down && !mod && (e.key === "h" || e.key === "H")) setMode("hand");
+      if (e.code === "Space") el.classList.toggle("space", down);
     };
     addEventListener("keydown", key); addEventListener("keyup", key);
-    addEventListener("resize", fit);
+    const resize = () => { if (!touched.current) home(); };
+    addEventListener("resize", resize);
     return () => {
       el.removeEventListener("wheel", wheel);
       for (const t of ["gesturestart", "gesturechange"]) el.removeEventListener(t, gesture);
-      removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("resize", fit);
+      removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("resize", resize);
       stopGlide();
     };
-  }, [fit]);
+  }, [fit, home]);
 
   // ---------------------------------------------------------------- cables
   useEffect(() => {
-    cables.current = createCables(map.current, svg.current, store, { events: screen.current, scale: () => viewRef.current.k, ignore: ".blk, .island" });
+    cables.current = createCables(map.current, svg.current, store, { events: screen.current, scale: () => viewRef.current.k, ignore: ".card, .tag, .island, .toolbar, .menu, .screen.hand, .screen.space" });
     cables.current.setStoreKey(`framer-bridge:ties:${login}`);
   }, [login]);
   useLayoutEffect(() => {
     const m = map.current; if (!m || !cables.current) return;
+    // A port's centre, on the map: its ring sits just outside the card on the header's line.
     const port = (id, side) => {
-      const el = m.querySelector(`.blk[data-b="${CSS.escape(id)}"]`);
-      const p = el?.querySelector(side === "out" ? ".m-port.out" : ".m-port.in");
-      return p ? [el.offsetLeft + p.offsetLeft + 6, el.offsetTop + p.offsetTop + 6] : null;
+      const el = m.querySelector(`:scope > .card[data-b="${CSS.escape(id)}"]`);
+      const p = el?.querySelector(side === "out" ? ".port.out" : ".port.in");
+      return p ? [el.offsetLeft + p.offsetLeft + p.offsetWidth / 2, el.offsetTop + p.offsetTop + p.offsetHeight / 2] : null;
     };
     const links = g.links.map((l) => {
       const a = port(l.from, "out"), b = port(l.to, "in");
@@ -187,8 +259,14 @@ export function Canvas({ g, ui, nav, out }) {
   const toMap = (e) => { const r = map.current.getBoundingClientRect(), k = viewRef.current.k; return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
   const press = useRef(null);
   const pan = (e) => ({ type: "pan", sx: e.clientX, sy: e.clientY, v: viewRef.current, moved: false, track: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }] });
+  const hand = () => mode === "hand" || screen.current.classList.contains("space");
+  const nameOf = (id) => g.blocks.get(id)?.name || "the block";
+  const moveDone = (id, from, to) => {
+    savePos(id, to);
+    record({ label: `Moved ${nameOf(id)}`, undo: () => savePos(id, from), redo: () => savePos(id, to) });
+  };
   const onPointerDown = (e) => {
-    if (e.target.closest(".island")) return;
+    if (e.target.closest(".island, .toolbar, .menu")) return;
     stopGlide();
     const el = screen.current;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -200,17 +278,24 @@ export function Canvas({ g, ui, nav, out }) {
       el.setPointerCapture(e.pointerId);
       return;
     }
-    // Space held, or the middle button: move the canvas.
-    if (e.button === 1 || el.classList.contains("hand")) {
-      e.preventDefault();
-      press.current = { ...pan(e), moved: true };
+    // The hand (or space held, or the middle button): move the canvas.
+    if (e.button === 1 || hand()) {
+      e.preventDefault(); e.stopPropagation();
+      press.current = { ...pan(e), moved: true, hand: true, sx0: e.clientX, sy0: e.clientY };
       el.classList.add("panning");
       el.setPointerCapture(e.pointerId);
       return;
     }
     if (e.button !== 0) return;
+    const more = e.target.closest(".more");
     const outPort = e.target.closest("[data-out]");
-    const blk = e.target.closest(".blk");
+    const card = e.target.closest(".card");
+    if (more && card) {
+      e.stopPropagation();
+      const r = more.getBoundingClientRect();
+      setMenu((m) => (m?.id === card.dataset.b ? null : { id: card.dataset.b, at: { x: r.right, y: r.bottom } }));
+      return;
+    }
     if (outPort) {
       e.preventDefault(); e.stopPropagation();
       const from = g.blocks.get(outPort.dataset.out);
@@ -220,13 +305,13 @@ export function Canvas({ g, ui, nav, out }) {
       el.setPointerCapture(e.pointerId);
       return;
     }
-    if (blk && !blk.classList.contains("empty")) {
-      const id = blk.dataset.b;
-      press.current = { type: "move", id, p: toMap(e), x: pos[id].x, y: pos[id].y, moved: false };
+    if (card && !card.classList.contains("empty")) {
+      const id = card.dataset.b;
+      press.current = { type: "move", id, p: toMap(e), x: pos[id].x, y: pos[id].y, from: saved[id], moved: false };
       el.setPointerCapture(e.pointerId);
       return;
     }
-    if (blk) return;
+    if (card) return;
     // Empty space: a drag pans, unless the cables took it to tie them (they mark it handled).
     if (e.nativeEvent.defaultPrevented) { press.current = { type: "tap", sx: e.clientX, sy: e.clientY }; return; }
     press.current = pan(e);
@@ -266,7 +351,7 @@ export function Canvas({ g, ui, nav, out }) {
       return;
     }
     if (pr.type === "link") {
-      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".blk");
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".card");
       const target = over && canLink(pr.from, g.blocks.get(over.dataset.b), g.links) ? over.dataset.b : null;
       setLinking({ from: pr.from, a: pr.a, p: toMap(e), over: target });
     }
@@ -283,9 +368,11 @@ export function Canvas({ g, ui, nav, out }) {
     press.current = null;
     screen.current.classList.remove("panning");
     if (!pr) return;
-    if (pr.type === "tap") { if (Math.hypot(e.clientX - pr.sx, e.clientY - pr.sy) < 4) nav.close(); return; }
+    if (pr.type === "tap") { if (Math.hypot(e.clientX - pr.sx, e.clientY - pr.sy) < 4) nav.closeAll(); return; }
     if (pr.type === "pan") {
-      if (!pr.moved) { if (!e.target.closest(".blk, .island")) nav.close(); return; }
+      // The hand tapped a card without moving: it still opens.
+      if (pr.hand && Math.hypot(e.clientX - pr.sx0, e.clientY - pr.sy0) < 4) { const c = document.elementFromPoint(e.clientX, e.clientY)?.closest(".card:not(.empty)"); if (c) nav.block(c.dataset.b); return; }
+      if (!pr.moved) { if (!e.target.closest(".card, .island")) nav.closeAll(); return; }
       // A fling on a touch screen keeps gliding, slowing as it goes.
       const t = pr.track, a = t[0], b = t[t.length - 1], dt = b.t - a.t;
       if (e.pointerType !== "touch" || dt <= 0 || e.timeStamp - b.t > 80) return;
@@ -301,95 +388,102 @@ export function Canvas({ g, ui, nav, out }) {
     }
     if (pr.type === "move") {
       if (pr.moved && drag) {
-        const next = { ...saved, [drag.id]: { x: drag.x, y: drag.y } };
-        setSaved(next); store.set(posKey, JSON.stringify(next));
+        moveDone(drag.id, pr.from, { x: drag.x, y: drag.y });
         setDrag(null);
       } else {
-        // Clicked where the bar would cover it, or half off screen: bring it into view.
-        const r = map.current.querySelector(`.blk[data-b="${CSS.escape(pr.id)}"]`)?.getBoundingClientRect();
+        // Clicked where the island or the panel would cover it, or half off screen: bring it into view.
+        const r = map.current.querySelector(`:scope > .card[data-b="${CSS.escape(pr.id)}"]`)?.getBoundingClientRect();
         const s = screen.current.getBoundingClientRect();
-        nav.block(pr.id, !!r && (r.top < s.top + 130 || r.bottom > s.bottom - 10 || r.left < s.left || r.right > s.right));
+        const right = s.right - (innerWidth > 600 ? PANEL_W : 0);
+        nav.block(pr.id, !!r && (r.top < s.top + TOP || r.bottom > s.bottom - FOOT || r.left < s.left || r.right > right));
       }
       return;
     }
     if (pr.type === "link") {
       setLinking(null);
-      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".blk");
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".card");
       const p = toMap(e);
       if (over && canLink(pr.from, g.blocks.get(over.dataset.b), g.links)) return nav.connect(pr.from, g.blocks.get(over.dataset.b));
-      if (!over && Math.hypot(p.x - pr.a.x, p.y - pr.a.y) > 30) return nav.newAt(p.x - 20, p.y - 40, pr.from);
+      if (!over && Math.hypot(p.x - pr.a.x, p.y - pr.a.y) > 30) return nav.newAt(p.x - 20, p.y - 20, pr.from);
       return;
     }
   };
   const onDoubleClick = (e) => {
-    if (e.target.closest(".blk, .island")) return;
+    if (e.target.closest(".card, .island, .toolbar, .menu, .tag")) return;
     const p = toMap(e);
-    nav.newAt(p.x - UNIT / 2, p.y - 50, null);
+    nav.newAt(p.x - UNIT / 2, p.y - 20, null);
+  };
+  // The keyboard on a card: Enter opens it; the arrows move it 4px (undoable).
+  const onKeyDown = (e) => {
+    const c = e.target.closest?.(".card[data-b]"); if (!c || c.classList.contains("empty")) return;
+    const id = c.dataset.b;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); nav.block(id); return; }
+    const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key];
+    if (d && pos[id]) { e.preventDefault(); e.stopPropagation(); moveDone(id, saved[id], { x: pos[id].x + d[0], y: pos[id].y + d[1] }); }
   };
 
   const targetable = linking ? new Set(all.filter((b) => canLink(linking.from, b, g.links)).map((b) => b.id)) : null;
   const dragPath = linking && (() => { const { a, p } = linking, dx = Math.max(40, (p.x - a.x) * 0.5); return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${p.x - dx} ${p.y} ${p.x} ${p.y}`; })();
+  const menuB = menu && g.blocks.get(menu.id);
+  const sends = new Set(g.links.map((l) => l.from));
   return (
-    <div className={`screen${out ? " out" : ""}`} ref={screen} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
+    <div className={`screen${out ? " out" : ""}${mode === "hand" ? " hand" : ""}`} ref={screen} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick} onKeyDown={onKeyDown}>
       <div className={`world${flying ? " flying" : ""}`} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <div className={`map${linking ? " linking" : ""}`} ref={map} style={{ width: bounds.w, height: bounds.h }}>
-          {boxes.map((f) => (
-            <div key={f.id} className="frame" style={{ left: f.x, top: f.y }}>
-              <Dot st={f.st} /><span className="t-text">{f.name}</span><span className="t-note">{f.note}</span>
-            </div>
-          ))}
+          {tags.map((f) => <Tag key={f.id} st={f.st} name={f.name} note={f.note} style={{ left: f.x, top: f.y }} />)}
           <svg className="cables" ref={svg} />
           <svg className="dragline">{dragPath && <><path d={dragPath} /><circle cx={linking.p.x} cy={linking.p.y} r="4" /></>}</svg>
           {all.map((b) => {
             const p = at(b.id); if (!p) return null;
-            const cls = linking ? (b.id === linking.from.id ? " from" : targetable.has(b.id) ? ` target${linking.over === b.id ? " over" : ""}` : "") : "";
+            const cls = linking ? (b.id === linking.from.id ? "from" : targetable.has(b.id) ? `target${linking.over === b.id ? " over" : ""}` : "") : "";
             const moving = drag?.id === b.id;
-            return <Block key={b.id} b={b} x={p.x} y={p.y} sel={ui.sel === b.id} extra={cls} style={moving ? { transition: "none", zIndex: 5, cursor: "grabbing", boxShadow: "var(--shadow)" } : undefined} />;
+            return <BlockCard key={b.id} b={b} sel={ui.sel === b.id} extra={[cls, moving && "moving", sends.has(b.id) && "sends"].filter(Boolean).join(" ")} style={{ left: p.x, top: p.y }} />;
           })}
-          {pending && <Block b={{ id: pending.id }} x={pos[pending.id].x} y={pos[pending.id].y} empty />}
+          {pending && <EmptyCard x={pos[pending.id].x} y={pos[pending.id].y} />}
         </div>
       </div>
       {!all.length && !pending && (
         <div className="empty-canvas">
-          <p className="t-figure">{S.scanning ? "Looking…" : "Nothing here yet"}</p>
-          <p className="muted">{S.scanning ? "Bridge is reading your repositories for sites it already connects." : "Add a Framer site, then drag its dot to a repository. Bridge sets up the rest."}</p>
+          <p className="l">{S.scanning ? "Looking…" : "Nothing here yet"}</p>
+          <p className="mu">{S.scanning ? "Bridge is reading your repositories for sites it already connects." : "Add a Framer site, then drag its port to a repository. Bridge sets up the rest."}</p>
           {!S.scanning && <Btn primary onClick={nav.add}>Add a block</Btn>}
         </div>
       )}
+      {!out && <Toolbar mode={mode} setMode={setMode} zoom={view.k} onZoom={zoomMid} onFit={refit} />}
+      {menuB && <Menu at={menu.at} b={menuB} g={g} nav={nav} onClose={() => setMenu(null)} />}
     </div>
   );
 }
 
-/** On a phone: each connection top to bottom, with short cables between. */
+/** On a phone: each project top to bottom under its tag, with short cables between. */
 export function Stack({ g, ui, nav, out }) {
-  // Each project top to bottom, in the canvas's order: design, code and data, hosting, address.
   const pos = layout(g.blocks, g.links);
   const order = (a, b) => pos[a.id].x - pos[b.id].x || pos[a.id].y - pos[b.id].y;
   const groups = components(g.blocks, g.links).map((c) => c.sort(order)).sort((a, b) => (b.length > 1) - (a.length > 1) || pos[a[0].id].y - pos[b[0].id].y);
-  const card = (b) => <div key={b.id} onClick={() => nav.block(b.id)}><Block b={b} sel={ui.sel === b.id} /></div>;
+  const tags = frames(g.blocks, g.links, pos);
   return (
     <div className={`screen phone-screen${out ? " out" : ""}`}>
       <div className="stage">
         {groups.map((bs) => {
-          const f = bs.length > 1 && frames(g.blocks, g.links, pos).find((x) => bs.some((b) => b.id === x.id));
+          const f = bs.length > 1 && tags.find((x) => bs.some((b) => b.id === x.id));
           return (
-            <div className={`chain${f ? " framed" : ""}`} key={bs[0].id}>
-              {f && <p className="chain-name"><span className="t-text">{f.name}</span><span className="t-note">{f.note}</span></p>}
+            <div className="chain" key={bs[0].id}>
+              {f && <Tag st={f.st} name={f.name} note={f.note} />}
               {bs.map((b, i) => {
                 const prev = bs[i - 1];
                 const link = prev && g.links.find((l) => (l.from === prev.id && l.to === b.id) || (l.to === prev.id && l.from === b.id));
                 const src = link && g.blocks.get(link.from);
                 return (
                   <div key={b.id} style={{ display: "contents" }}>
-                    {i > 0 && <i className="vc" style={{ background: !link ? "transparent" : link.st === "err" ? "var(--err)" : `var(--k-${cableKind(src)})`, opacity: link?.st === "" ? 0.4 : 1 }} />}
-                    {card(b)}
+                    {i > 0 && <i className={`vc${link ? ` k-${cableKind(src)}` : " none"}${link && (link.st === "" || link.st === "err") ? " idle" : ""}`} />}
+                    <div onClick={() => nav.block(b.id)}><BlockCard b={b} sel={ui.sel === b.id} ports={false} /></div>
                   </div>
                 );
               })}
             </div>
           );
         })}
-        {!g.blocks.size && <p className="muted" style={{ margin: "10px 6px 20px" }}>{S.scanning ? "Looking through your repositories…" : "Nothing here yet. Add a Framer site, then connect it to a repository."}</p>}
+        {!g.blocks.size && <p className="mu" style={{ margin: "8px 4px 16px" }}>{S.scanning ? "Looking through your repositories…" : "Nothing here yet. Add a Framer site, then connect it to a repository."}</p>}
         <Btn wide primary onClick={nav.add}>Add a block</Btn>
       </div>
     </div>

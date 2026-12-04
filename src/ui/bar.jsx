@@ -1,12 +1,13 @@
-// The bar at rest: a pill that sums up every project, problems first with their fix.
-// Opened, it shows widgets (controls.jsx).
+// The island at rest: the status pill, 40px tall with 4px inside, that sums up every
+// project in a line: problems first with their fix, project dots, search (⌘K), add, and
+// your account. Tapped, it opens Home (controls.jsx).
 
 import { useEffect, useMemo, useState } from "react";
 import { S, sync } from "../lib/bridge.js";
 import { model } from "../lib/status.js";
 import { projectsOf } from "../lib/graph.js";
 import { ago, clock, nextCheck, secs } from "../lib/format.js";
-import { Dot, Ring, Btn, Round } from "./masters.jsx";
+import { Dot, Spin, Btn, Round } from "./masters.jsx";
 import { I } from "./icons.jsx";
 
 const since = (iso) => clock(secs(iso, new Date()) || 0).replace(/^0/, "");
@@ -68,7 +69,7 @@ function Ticker({ rest }) {
   }, []);
   const items = news();
   const item = i >= 0 && items[i % items.length];
-  return <span className={`muted tick${fade ? " out" : ""}`}>{item ? `${item.text} ${ago(item.at)}` : rest}</span>;
+  return <span className={`mu clip tick${fade ? " out" : ""}`}>{item ? `${item.text} ${ago(item.at)}` : rest}</span>;
 }
 
 // ------------------------------------------------------------------ the pill
@@ -81,56 +82,49 @@ export function Pill({ g, ui, nav, phone }) {
   const [step, setStep] = useState(0);
   const stop = (f) => (e) => { e.stopPropagation(); f(); };
   const account = (
-    <Round label="Account" onClick={stop(() => nav.homeSection("connections"))}>
-      {S.me?.avatar_url ? <img src={S.me.avatar_url} alt="" style={{ width: 40, height: 40, borderRadius: "50%", filter: "grayscale(1)" }} /> : <span className="t-note">{S.me?.login?.[0]?.toUpperCase()}</span>}
-    </Round>
+    <button type="button" className="rnd av" aria-label="Account" title="Account" onClick={stop(() => nav.homeSection("connections"))}>
+      {S.me?.avatar_url ? <img src={S.me.avatar_url} alt="" /> : <span className="s">{S.me?.login?.[0]?.toUpperCase()}</span>}
+    </button>
   );
-  const search = <Round label="Search (⌘K)" onClick={stop(nav.home)}>{I.search}</Round>;
-  let lead = I.mark, say_, end = null, track = false;
+  let lead = <span className="mark">{I.mark}</span>, say_, end = null, track = false;
   if (S.note) {
     const st = S.note.state;
-    if (st === "busy") lead = <Ring spin sm c="busy" />;
-    if (st === "err") lead = <Ring sm c="err" />;
-    say_ = <>{st === "ok" && <Dot st="ok" ping />}<span>{S.note.text}</span></>;
+    lead = st === "busy" ? <Spin /> : <Dot st={st === "err" ? "err" : st === "ok" ? "ok" : "idle"} ping={st === "ok"} />;
+    say_ = <span className="title clip">{S.note.text}</span>;
   } else if (pr.length) {
     // Problems come first, each with its fix; two or more step through.
     const p = pr[step % pr.length];
-    lead = <Ring sm c="err" />;
-    say_ = <><span>{p.say}</span>{!phone && <span className="muted">{p.why}</span>}</>;
+    lead = <Dot st="err" />;
+    say_ = <><span className="title clip">{p.say}</span>{!phone && <span className="mu clip">{p.why}</span>}</>;
     end = (
       <>
         <Btn onClick={stop(p.fix[1])}>{p.fix[0]}</Btn>
-        {pr.length > 1 && <span className="step"><span className="t-note">{(step % pr.length) + 1} of {pr.length}</span><Round label="Next problem" onClick={stop(() => setStep((s) => s + 1))}>{I.next}</Round></span>}
-        {search}
+        {pr.length > 1 && <span className="step"><span className="s mu">{(step % pr.length) + 1} of {pr.length}</span><Round label="Next problem" onClick={stop(() => setStep((s) => s + 1))}>{I.next}</Round></span>}
       </>
     );
   } else if (busy) {
     const m = model(busy);
-    lead = <Ring spin sm c="busy" />;
-    say_ = <><span>Syncing {name(busy.full)}</span>{!phone && <span className="muted">{m.step}</span>}</>;
-    end = <>{m.since && <span className="chip">{since(m.since)}</span>}{search}</>;
+    lead = <Spin />;
+    say_ = <><span className="title clip">Syncing {name(busy.full)}</span>{!phone && <span className="mu clip">{m.step}</span>}</>;
+    end = m.since && <span className="chip s">{since(m.since)}</span>;
     track = true;
   } else if (S.scanning && !projects.length) {
-    lead = <Ring spin sm />;
-    say_ = <span>Looking through your repositories</span>;
+    lead = <Spin />;
+    say_ = <span className="title clip">Looking through your repositories</span>;
   } else if (!projects.length && !g.blocks.size) {
-    say_ = <span>Nothing here yet</span>;
+    say_ = <span className="title clip">Nothing here yet</span>;
   } else {
     const n = projects.length;
     const allUp = projects.every((p) => p.st === "ok");
-    say_ = <><span>{n} project{n === 1 ? "" : "s"}</span>{!phone && <Ticker rest={allUp ? "all up" : `next check in ${clock((nextCheck() - Date.now()) / 1000)}`} />}</>;
-    end = (
-      <>
-        <span className="pdots">{projects.slice(0, 12).map((p) => <button key={p.id} type="button" className={`pdot ${p.st}`} title={p.name} aria-label={`Go to ${p.name}`} onClick={stop(() => nav.block(p.lead, true))} />)}</span>
-        {search}
-      </>
-    );
+    say_ = <><span className="title clip">{n} project{n === 1 ? "" : "s"}</span>{!phone && <Ticker rest={allUp ? "all up" : `next check in ${clock((nextCheck() - Date.now()) / 1000)}`} />}</>;
+    end = <span className="pdots">{projects.slice(0, 12).map((p) => <button key={p.id} type="button" className={`pdot ${p.st}`} title={p.name} aria-label={`Go to ${p.name}`} onClick={stop(() => nav.block(p.lead, true))} />)}</span>;
   }
   return (
     <div className="pill" onClick={nav.open} role="button" tabIndex={0} aria-label="Open the bar" onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && nav.open()}>
-      <span className="lead">{lead}</span>
-      <span className="say">{say_}</span>
+      <span className="msg">{lead}{say_}</span>
       {end}
+      <span className="sep" />
+      <Round label="Search (⌘K)" onClick={stop(nav.home)}>{I.search}</Round>
       <Round label="Add a block" onClick={stop(nav.add)}>{I.plus}</Round>
       {account}
       {track && <i className="track"><i /></i>}
