@@ -117,7 +117,7 @@ await bar().locator('input[name="token"]').fill("ghp_test");
 await button("Continue").click();
 await until(async () => (await barText()).includes("You're in"), "after signing in, the welcome step");
 await shot("02-welcome");
-await button("Not now").click();
+await button("Open the canvas").click();
 
 console.log("The canvas");
 await until(async () => (await page.locator(".map > .card").count()) >= 11, "a card for every system appears");
