@@ -29,10 +29,14 @@ const RunHead = ({ title, state, nav }) => (
 
 // ------------------------------------------------------------------ signing in
 
-/** The corners of a branded card: four small squares, like crop marks. */
-const Corners = () => <>{["tl", "tr", "bl", "br"].map((c) => <i key={c} className={`cn ${c}`} aria-hidden="true" />)}</>;
+/** Why Bridge is worth it, in three rows: an icon in its kind's colour, a line, a sentence. */
+const REASONS = [
+  ["design", I.joined, "Everything on one canvas", "Framer, GitHub, Vercel, Supabase and your domains, joined like blocks."],
+  ["code", I.sync, "Kept in sync", "Publish in Framer and your live site follows, step by step."],
+  ["ai", I.claude, "Claude in your repositories", "Mention @claude in an issue, and it gets to work."],
+];
 
-/** The sign-in: the mark and the name, a line, one button. */
+/** The sign-in, as a welcome: the mark, "Welcome to Bridge", three reasons, the privacy promise, one button. */
 export function SignIn() {
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
@@ -44,13 +48,9 @@ export function SignIn() {
     try { await signInWithToken(token.trim()); } catch (e) { setErr(e.message); setBusy(false); }
   };
   return (
-    <div className="signin brand">
-      <Corners />
-      <div className="br-top">
-        <span className="br-mark"><Mark /></span>
-        <div><p className="title">Bridge</p><p className="s mu">Sites, code and hosting, together</p></div>
-      </div>
-      <p className="si-lede">Your sites, code, hosting, data and Claude on one canvas, kept in sync.</p>
+    <div className="signin">
+      <span className="br-mark"><Mark /></span>
+      <p className="br-title">Welcome to Bridge</p>
       {useToken ? (
         <>
           <Props><PropText k="GitHub token" type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
@@ -63,12 +63,17 @@ export function SignIn() {
         </>
       ) : (
         <>
+          <div className="br-reasons">
+            {REASONS.map(([cat, icon, title, text]) => (
+              <div key={title} className="br-reason"><Tile cat={cat}>{icon}</Tile><div><p className="title">{title}</p><p className="mu">{text}</p></div></div>
+            ))}
+          </div>
+          <p className="br-promise"><span className="ic">{I.lock}</span>Bridge reads your repositories and runs your workflows. Your sign-in stays in this browser.</p>
           <Err>{err}</Err>
           <div className="br-acts">
-            <Btn primary wide onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Sign in with GitHub</Btn>
+            <Btn primary wide onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Continue with GitHub</Btn>
             <Btn quiet wide onClick={() => setUseToken(true)}>Use a token instead</Btn>
           </div>
-          <p className="br-fine s mu">Bridge asks GitHub for your repositories and workflows. Your sign-in stays in this browser.</p>
         </>
       )}
     </div>
@@ -84,12 +89,10 @@ export function Welcome({ nav }) {
     end: on ? undefined : <Inline onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Cancel" : "Connect"}</Inline>,
   });
   return (
-    <div className="signin brand">
-      <Corners />
-      <div className="br-top">
-        <span className="br-mark"><Mark /></span>
-        <div><p className="title">You're in</p><p className="s mu">Signed in as {S.me?.login}</p></div>
-      </div>
+    <div className="signin">
+      <span className="br-mark"><Mark /></span>
+      <p className="br-title">You're in</p>
+      <p className="br-sub mu">Signed in as {S.me?.login}</p>
       <Group label="Connections">
         <Rows items={[
           { key: "gh", st: "ok", title: "GitHub", note: "Repositories and workflows" },

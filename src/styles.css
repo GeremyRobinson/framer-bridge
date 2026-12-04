@@ -381,7 +381,7 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
    opened a quick view. Views crossfade inside it (.inner layers, Island.jsx). */
 .island { position: fixed; z-index: 40; top: 12px; left: 50%; transform: translateX(-50%); width: 320px; height: var(--bar-h); background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); border-radius: 20px; box-shadow: 0 0 0 1px var(--hair), var(--sh-float); overflow: hidden; transition: width .5s var(--spring), height .5s var(--spring), top .6s var(--spring), left .5s var(--spring), border-radius .3s var(--ease); }
 .island.open { border-radius: var(--r-card); background: var(--card); }
-.island.center { top: calc(50% - 190px); }
+.island.center { top: max(16px, calc(50% - 290px)); }
 /* With the panel open, the island centres over the canvas that's left. */
 @media (min-width: 601px) { body:not([data-panel=""]) .island:not(.center) { left: calc((100% - var(--panel-w) - 24px) / 2); } }
 .inner { position: absolute; top: 0; left: 50%; transform: translateX(-50%); transition: opacity .24s var(--ease), transform .4s var(--spring); }
@@ -420,31 +420,34 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 .pill .msg .mark { width: 18px; height: 18px; display: grid; place-items: center; flex: none; margin: 0 1px 0 -1px; color: var(--ink); }
 .pill .msg .mark .bmark { width: 18px; height: 18px; }
 
-/* The sign-in and welcome: a branded card. Four small corner squares like crop marks; the
-   mark and the name; the mark's four steps, the dots arriving one by one; a line; then
-   the buttons, full width, the main one first. */
-.signin { position: relative; display: flex; flex-direction: column; padding: 28px 24px 24px; }
-.signin .cn { position: absolute; width: 5px; height: 5px; background: var(--ink); opacity: .9; }
-.signin .cn.tl { top: 12px; left: 12px; } .signin .cn.tr { top: 12px; right: 12px; }
-.signin .cn.bl { bottom: 12px; left: 12px; } .signin .cn.br { bottom: 12px; right: 12px; }
-.br-top { display: flex; align-items: center; gap: 12px; }
-.br-mark { color: var(--ink); flex: none; }
-.br-mark .bmark { width: 32px; height: 32px; }
-.br-top .title { font-size: var(--t-m); }
-.br-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 24px 0 0; }
-.br-step { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.br-step .sq { width: 100%; aspect-ratio: 1; border-radius: var(--r-inset); background: var(--inset); color: var(--ink); display: grid; place-items: center; animation: rise .5s var(--spring) both; }
-.br-step:nth-child(2) .sq { animation-delay: .08s; } .br-step:nth-child(3) .sq { animation-delay: .16s; } .br-step:nth-child(4) .sq { animation-delay: .24s; }
-.br-step:last-child .sq { background: var(--ink); color: var(--card); }
-.br-step .bmark { width: 44%; height: 44%; }
-.br-step .n { font-size: var(--t-s); line-height: var(--t-s-lh); color: var(--muted); }
-.signin .si-lede { padding: 0; margin-top: 20px; }
-.signin > .p-grp { padding: 16px 0 0; }
-.signin > .p-note { padding: 8px 0 0; }
-.br-acts { display: flex; flex-direction: column; gap: 4px; margin-top: 20px; }
+/* The sign-in and welcome, as a welcome screen: everything on one centre line. The mark,
+   a big title, three reasons (an icon in its kind's colour, a line, a sentence), the
+   privacy promise with a lock, then one full-width button and a quiet link under it. */
+.signin { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 36px 28px 20px; }
+.br-mark { color: var(--ink); }
+.br-mark .bmark { width: 40px; height: 40px; }
+.br-title { margin-top: 16px; font-size: var(--t-l); line-height: var(--t-l-lh); font-weight: var(--w-fig); }
+.br-sub { margin-top: 4px; }
+.br-reasons { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; width: 100%; text-align: left; }
+.br-reason { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; align-items: start; }
+.br-reason .mu { margin-top: 2px; }
+.br-promise { margin-top: 28px; max-width: 280px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: var(--t-s); line-height: var(--t-s-lh); }
+.br-promise .ic { color: var(--k-host); }
+.br-acts { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; width: 100%; }
 .br-acts .btn { height: 40px; }
 .br-acts .btn .ic { margin-left: 0; }
-.br-fine { margin: 12px 8px 0; text-align: center; }
+.signin > .p-grp, .signin > .p-note, .signin > .p-rows { width: 100%; text-align: left; }
+.signin > .p-grp { padding: 24px 0 0; }
+.signin > .p-note { padding: 8px 0 0; }
+/* Taller than the island can be (a short phone): it scrolls, and on short screens it tightens. */
+.island .inner > .signin { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+@media (max-height: 720px) {
+  .signin { padding: 24px 24px 16px; }
+  .br-mark .bmark { width: 32px; height: 32px; }
+  .br-title { margin-top: 12px; }
+  .br-reasons { margin-top: 20px; gap: 12px; }
+  .br-promise { margin-top: 20px; }
+}
 
 /* Toolbar: floating at the canvas's foot. */
 .toolbar { position: absolute; z-index: 20; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; height: var(--bar-h); padding: 4px; border-radius: var(--r-round); background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); white-space: nowrap; transition: opacity .3s; }
@@ -542,7 +545,7 @@ body:not([data-timeline=""]) .toolbar { bottom: calc(16px + var(--dock-h, 0px));
 @media (max-width: 600px) {
   body { overflow: auto; }
   .island { top: 10px; }
-  .island.center { top: calc(50% - 190px); }
+  .island.center { top: max(16px, calc(50% - 290px)); }
 /* With the panel open, the island centres over the canvas that's left. */
 @media (min-width: 601px) { body:not([data-panel=""]) .island:not(.center) { left: calc((100% - var(--panel-w) - 24px) / 2); } }
   .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 72%; animation-name: sheet-in; }

@@ -110,7 +110,7 @@ const css = (sel, prop) => page.locator(sel).first().evaluate((el, p) => getComp
 
 console.log("Signing in");
 await page.goto(base);
-await until(async () => (await barText()).includes("Sign in with GitHub"), "the first page is the sign-in, in the island");
+await until(async () => (await barText()).includes("Continue with GitHub"), "the first page is the sign-in, in the island");
 await shot("01-signin");
 await bar().getByRole("button", { name: "Use a token instead" }).click();
 await bar().locator('input[name="token"]').fill("ghp_test");
@@ -925,7 +925,7 @@ console.log("Signing out");
 await closeAll();
 await pill().getByRole("button", { name: "Account" }).click();
 await pbutton("Sign out").click();
-await until(async () => (await barText()).includes("Sign in with GitHub"), "signing out returns to the sign-in");
+await until(async () => (await barText()).includes("Continue with GitHub"), "signing out returns to the sign-in");
 
 ok(errors.length === 0, `no errors in the page${errors.length ? ": " + errors.join(" | ") : ""}`);
 await browser.close();
