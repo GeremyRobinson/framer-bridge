@@ -11,6 +11,7 @@ import { gh, friendly } from "../lib/github.js";
 import { addDomains, framerDomain, hasVercelToken, domainError, vercelApi } from "../lib/domains.js";
 import { KINDS } from "../lib/graph.js";
 import { ClaudeNew } from "./aiViews.jsx";
+import { Mark, Steps } from "./brand.jsx";
 import { host, normalizeDomain, suggestName } from "../lib/format.js";
 import { Spin, Dot, Btn, Actions, Inline, Group, Rows, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Search, Tile, Note, Err, View, Head, useSteps } from "./masters.jsx";
 import { I } from "./icons.jsx";
@@ -28,26 +29,10 @@ const RunHead = ({ title, state, nav }) => (
 
 // ------------------------------------------------------------------ signing in
 
-/** What Bridge joins, drawn as a little chain of blocks: one tile per kind, cables between. */
-const CHAIN = [["design", "framer"], ["code", "repo"], ["host", "vercel"], ["address", "domain"]];
-function Chain() {
-  return (
-    <div className="si-chain" aria-hidden="true">
-      {CHAIN.map(([cat, icon], i) => (
-        <span key={cat} className="si-link">
-          {i > 0 && <i className={`si-cable k-${CHAIN[i - 1][0]}`} />}
-          <Tile cat={cat}>{I[icon]}</Tile>
-        </span>
-      ))}
-      <span className="si-side">
-        <i className="si-cable up k-data" /><Tile cat="data">{I.data}</Tile>
-        <i className="si-cable up k-ai" /><Tile cat="ai">{I.claude}</Tile>
-      </span>
-    </div>
-  );
-}
+/** The corners of a branded card: four small squares, like crop marks. */
+const Corners = () => <>{["tl", "tr", "bl", "br"].map((c) => <i key={c} className={`cn ${c}`} aria-hidden="true" />)}</>;
 
-/** The sign-in: one card in the middle, in the same language as the panel. */
+/** The sign-in: the mark, its four steps (the dots arriving one by one), a line, one button. */
 export function SignIn() {
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
@@ -59,37 +44,32 @@ export function SignIn() {
     try { await signInWithToken(token.trim()); } catch (e) { setErr(e.message); setBusy(false); }
   };
   return (
-    <div className="signin">
-      <div className="p-hd si-hd">
-        <span className="tile si-mark">{I.mark}</span>
-        <div className="nm"><p className="title">Bridge</p><p>Sign in to your canvas</p></div>
+    <div className="signin brand">
+      <Corners />
+      <div className="br-top">
+        <span className="br-mark"><Mark /></span>
+        <div><p className="title">Bridge</p><p className="s mu">Sites, code and hosting, together</p></div>
       </div>
-      <Chain />
-      <p className="si-lede">Your sites, code, hosting, data and Claude, joined on one canvas and kept in sync.</p>
+      <Steps />
+      <p className="si-lede">Your sites, code, hosting, data and Claude on one canvas, kept in sync.</p>
       {useToken ? (
         <>
-          <Props label="With a token"><PropText k="GitHub token" type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
+          <Props><PropText k="GitHub token" type="password" value={token} onChange={setToken} placeholder="ghp_…" onEnter={go} name="token" /></Props>
           <Note>Create one at <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Bridge" target="_blank" rel="noopener noreferrer">github.com</a> with repo and workflow. It stays in this browser.</Note>
           <Err>{err}</Err>
-          <div className="si-acts">
-            {oneClick() && <Btn quiet onClick={() => { setUseToken(false); setErr(""); }}>Back</Btn>}
-            <Btn primary onClick={go} disabled={busy}>{busy ? "Checking…" : "Continue"}</Btn>
+          <div className="br-acts">
+            <Btn primary wide onClick={go} disabled={busy}>{busy ? "Checking…" : "Continue"}</Btn>
+            {oneClick() && <Btn quiet wide onClick={() => { setUseToken(false); setErr(""); }}>Back</Btn>}
           </div>
         </>
       ) : (
         <>
-          <Group label="GitHub is asked for">
-            <Rows items={[
-              { key: "r", title: "Your repositories", note: "To read your code and write each sync" },
-              { key: "w", title: "Workflows", note: "To run syncs, copies and Claude" },
-            ]} />
-          </Group>
-          <Note>Your sign-in stays in this browser, and your blocks follow you to every device.</Note>
           <Err>{err}</Err>
-          <div className="si-acts">
-            <Btn quiet onClick={() => setUseToken(true)}>Use a token instead</Btn>
-            <Btn primary onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Sign in with GitHub</Btn>
+          <div className="br-acts">
+            <Btn primary wide onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Sign in with GitHub</Btn>
+            <Btn quiet wide onClick={() => setUseToken(true)}>Use a token instead</Btn>
           </div>
+          <p className="br-fine s mu">Bridge asks GitHub for your repositories and workflows. Your sign-in stays in this browser.</p>
         </>
       )}
     </div>
@@ -105,10 +85,11 @@ export function Welcome({ nav }) {
     end: on ? undefined : <Inline onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Cancel" : "Connect"}</Inline>,
   });
   return (
-    <div className="signin">
-      <div className="p-hd si-hd">
-        {S.me?.avatar_url ? <img className="tile si-av" src={S.me.avatar_url} alt="" /> : <span className="tile si-mark">{I.github}</span>}
-        <div className="nm"><p className="title">You're in</p><p>Signed in as {S.me?.login}</p></div>
+    <div className="signin brand">
+      <Corners />
+      <div className="br-top">
+        <span className="br-mark"><Mark /></span>
+        <div><p className="title">You're in</p><p className="s mu">Signed in as {S.me?.login}</p></div>
       </div>
       <Group label="Connections">
         <Rows items={[
@@ -120,7 +101,7 @@ export function Welcome({ nav }) {
       {open === "vercel" && !hasVercelToken() && <VercelConnect />}
       {open === "supabase" && !hasSupabaseToken() && <SupabaseConnect onDone={() => { setOpen(null); bump((x) => x + 1); }} />}
       <Note>Both are optional, and can be connected later from Connections.</Note>
-      <div className="si-acts"><Btn primary onClick={nav.close}>Open the canvas</Btn></div>
+      <div className="br-acts"><Btn primary wide onClick={nav.close}>Open the canvas</Btn></div>
     </div>
   );
 }
