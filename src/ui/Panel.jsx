@@ -4,7 +4,7 @@
 // and its actions at the foot. A section: Back, the section's name, its groups and rows,
 // and its own actions at the foot. Activity and Connections open in it too.
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KINDS } from "../lib/graph.js";
 import { PanelHead, Figures, Group, Doorway, Note, Footer, Actions, Btn, Link, Spin, useNow } from "./masters.jsx";
 import { plan, ActivitySection, ConnectionsSection } from "./sections.jsx";
@@ -22,7 +22,7 @@ function Frame({ head, children, bodyKey }) {
   return (
     <>
       {head}
-      <div className="p-body" key={bodyKey}><Footer.Provider value={slot}>{children}</Footer.Provider></div>
+      <div className="p-body" key={bodyKey}><div className="p-in"><Footer.Provider value={slot}>{children}</Footer.Provider></div></div>
       <div className="p-ft" ref={setSlot} />
     </>
   );
@@ -69,8 +69,31 @@ const PANELS = {
   account: { title: "Connections", sub: "Account", icon: I.user, Body: ConnectionsSection },
 };
 
+/**
+ * The panel fits what's in it: its head, its body and its foot, measured as they change,
+ * set as its height (which springs), up to the room there is (styles.css .panel's
+ * max-height: the window, less the timeline when it's open). Past that its body scrolls.
+ */
+function useFit(ref) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      const part = (s) => el.querySelector(s)?.offsetHeight || 0;
+      const pad = parseFloat(getComputedStyle(el.querySelector(".p-body") || el).paddingBottom) || 0;
+      el.style.setProperty("--ph", `${part(".p-hd") + part(".p-in") + pad + part(".p-ft")}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    for (const s of [".p-hd", ".p-in", ".p-ft"]) { const x = el.querySelector(s); if (x) ro.observe(x); }
+    return () => ro.disconnect();
+  });
+}
+
 /** The panel, open when ui.panel says so: "block" (ui.sel), "activity" or "account". */
 export function SidePanel({ g, ui, nav }) {
+  const ref = useRef(null);
+  useFit(ref);
   if (!ui.panel) return null;
   let content;
   if (ui.panel === "block") {
@@ -81,5 +104,5 @@ export function SidePanel({ g, ui, nav }) {
     const P = PANELS[ui.panel], Body = P.Body;
     content = <Frame bodyKey={ui.panel} head={<PanelHead icon={P.icon} title={P.title} sub={P.sub} onClose={nav.closePanel} />}><Body g={g} nav={nav} /></Frame>;
   }
-  return <aside className="panel" aria-label="Details" data-panel={ui.panel === "block" ? ui.section || "overview" : ui.panel}>{content}</aside>;
+  return <aside ref={ref} className="panel" aria-label="Details" data-panel={ui.panel === "block" ? ui.section || "overview" : ui.panel}>{content}</aside>;
 }

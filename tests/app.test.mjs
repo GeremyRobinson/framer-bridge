@@ -185,7 +185,8 @@ await until(async () => (await panelView()) === "overview" && (await headTitle()
 ok((await block("r:tester/issei-en").getAttribute("class")).includes("sel"), "and the card shows it's selected");
 await wait(600);
 const pb = await panel().boundingBox();
-ok(Math.round(pb.width) === 336 && Math.round(1440 - pb.x - pb.width) === 12 && Math.round(pb.y) === 12 && Math.round(900 - pb.y - pb.height) === 12, `the panel floats on the right, 336 wide, 12px in (${JSON.stringify(pb)})`);
+ok(Math.round(pb.width) === 336 && Math.round(1440 - pb.x - pb.width) === 12 && Math.round(pb.y) === 12 && pb.height <= 876, `the panel floats on the right, 336 wide, 12px in (${JSON.stringify(pb)})`);
+await until(() => page.evaluate(() => { const p = document.querySelector(".panel"), parts = [".p-hd", ".p-in", ".p-ft"].map((s) => p.querySelector(s)?.offsetHeight || 0); return Math.abs(p.offsetHeight - Math.min(876, parts.reduce((a, b) => a + b, 0) + 16)) <= 2; }), "and it's as tall as what's in it, not the whole window");
 ok((await headSub()).startsWith("GitHub repository"), "its head: the name, and what kind of block it is");
 ok((await panel().locator(".p-hd .tile.k-code").count()) === 1, "with its icon on a tile in the kind's colour");
 ok((await panelText()).includes("since the last sync") && (await panelText()).includes("until the next check"), "a pair of figures: since the last sync, until the next check");
@@ -237,8 +238,8 @@ ok((await dock().locator(".tl-nm > span:nth-child(2)").allInnerTexts()).join(","
 await until(async () => (await dock().locator(".tl-now").count()) === 1 && /Now/.test(await dock().locator(".tl-runs").innerText()), "the sync running now, with a now line");
 ok(/\d:\d\d\s*\/ 1:00/.test(await dock().locator(".clock").innerText()), "and how long it's taken against a typical sync (1:00)");
 {
-  const pnl = await panel().boundingBox();
-  await until(async () => { const d = await dock().boundingBox(); return d.x + d.width <= pnl.x - 8 && Math.round(900 - d.y - d.height) === 12; }, "the dock sits beside the panel, 12px in");
+  await until(async () => { const d = await dock().boundingBox(); return Math.round(d.x) === 12 && Math.round(d.width) === 1440 - 24 && Math.round(900 - d.y - d.height) === 12; }, "the timeline fills the bottom, 12px in");
+  await until(async () => { const d = await dock().boundingBox(), p = await panel().boundingBox(); return p.y + p.height <= d.y - 11; }, "and the panel stops above it");
   await until(async () => (await page.locator(".toolbar").boundingBox()).y + 40 <= (await dock().boundingBox()).y, "and the toolbar moves up above it");
 }
 // Two syncs were started above; step back to the one that shipped.

@@ -366,9 +366,10 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 
 /* ============================================================ panel
    On the right, floating over the canvas; a bottom sheet on a phone. */
-.panel { position: fixed; z-index: 30; top: 12px; right: 12px; bottom: 12px; width: var(--panel-w); display: flex; flex-direction: column; background: var(--card); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); overflow: hidden; animation: panel-in .45s var(--spring) both; }
+/* It fits its content (Panel.jsx sets --ph), up to the window less the timeline, and springs as that changes. */
+.panel { position: fixed; z-index: 30; top: 12px; right: 12px; height: var(--ph, auto); max-height: calc(100% - 24px - var(--dock-h, 0px)); transition: height .45s var(--spring), max-height .45s var(--spring); width: var(--panel-w); display: flex; flex-direction: column; background: var(--card); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); overflow: hidden; animation: panel-in .45s var(--spring) both; }
 @keyframes panel-in { from { transform: translateX(calc(100% + 24px)); } }
-.p-body { flex: 1; overflow: auto; padding: 0 16px 16px; overscroll-behavior: contain; scrollbar-width: thin; animation: fade .25s var(--ease) both; }
+.p-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 16px 16px; overscroll-behavior: contain; scrollbar-width: thin; animation: fade .25s var(--ease) both; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } }
 .p-ft { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--hair); }
 .p-ft:empty { display: none; }
@@ -460,11 +461,11 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 
 
 /* ============================================================ timeline (Timeline.jsx)
-   A dock over the bottom of the canvas. Lanes are 60px, one per system: its name on top,
+   A dock over the bottom of the canvas, always the same height (whichever view it shows),
+   across the whole width; an open panel stops above it. Lanes are 60px, one per system: its name on top,
    its work below as 24px pills (radius 6) as long as the work took. Dashed: waiting.
    A join (2/2) counts in what a step waits for. The now line is ink. */
-.tl-dock { position: fixed; z-index: 25; left: 12px; right: 12px; bottom: 12px; max-height: min(62vh, 520px); display: flex; flex-direction: column; background: var(--card); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); overflow: hidden; animation: dock-in .45s var(--spring) both; }
-body:not([data-panel=""]) .tl-dock { right: calc(var(--panel-w) + 24px); }
+.tl-dock { position: fixed; z-index: 25; left: 12px; right: 12px; bottom: 12px; height: min(52vh, 460px); display: flex; flex-direction: column; background: var(--card); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); overflow: hidden; animation: dock-in .45s var(--spring) both; }
 @keyframes dock-in { from { transform: translateY(calc(100% + 24px)); } }
 .tl-hd { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--hair); min-width: 0; flex: none; }
 .tl-dock { container-type: inline-size; }
@@ -475,7 +476,7 @@ body:not([data-panel=""]) .tl-dock { right: calc(var(--panel-w) + 24px); }
 .tl-hd .clock .mu { margin-left: 4px; }
 .tl-runs { display: inline-flex; align-items: center; gap: 2px; flex: none; white-space: nowrap; }
 .tl-runs .s { min-width: 44px; text-align: center; }
-.tl-scroll { overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; flex: none; }
+.tl-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; flex: 0 1 auto; min-height: 120px; }
 .tl-in { position: relative; padding: 0 0 12px; }
 .tl-axis { position: relative; height: 32px; }
 .tl-axis span { position: absolute; top: 10px; transform: translateX(-50%); font-size: var(--t-s); line-height: var(--t-s-lh); color: var(--muted); white-space: nowrap; }
@@ -512,7 +513,7 @@ body:not([data-panel=""]) .tl-dock { right: calc(var(--panel-w) + 24px); }
 .tl-now { position: absolute; top: 4px; bottom: 12px; width: 0; border-left: 1.5px solid var(--ink); z-index: 4; pointer-events: none; }
 .tl-now span { position: absolute; top: 0; left: 0; transform: translateX(-50%); padding: 2px 6px; border-radius: var(--r-pill); background: var(--ink); color: var(--card); font-size: var(--t-s); line-height: var(--t-s-lh); white-space: nowrap; }
 .tl-empty { padding: 24px 16px; }
-.tl-ft { border-top: 1px solid var(--hair); padding: 12px 16px 16px; overflow: auto; min-height: 0; }
+.tl-ft { flex: 1 1 auto; border-top: 1px solid var(--hair); padding: 12px 16px 16px; overflow: auto; min-height: 0; }
 .tl-ft .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 8px; }
 .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 32px; }
 .lg { display: grid; grid-template-columns: 16px minmax(0, 1fr) 96px 48px; align-items: center; gap: 8px; min-height: 28px; }
@@ -548,8 +549,8 @@ body:not([data-timeline=""]) .toolbar { bottom: calc(16px + var(--dock-h, 0px));
   .island.center { top: max(16px, calc(50% - 290px)); }
 /* With the panel open, the island centres over the canvas that's left. */
 @media (min-width: 601px) { body:not([data-panel=""]) .island:not(.center) { left: calc((100% - var(--panel-w) - 24px) / 2); } }
-  .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 72%; animation-name: sheet-in; }
-  .tl-dock, body:not([data-panel=""]) .tl-dock { left: 8px; right: 8px; bottom: 8px; max-height: 72%; }
+  .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 85%; animation-name: sheet-in; }
+  .tl-dock { left: 8px; right: 8px; bottom: 8px; height: 66%; }
   @keyframes sheet-in { from { transform: translateY(calc(100% + 24px)); } }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
