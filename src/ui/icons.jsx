@@ -1,15 +1,11 @@
+import { Mark } from "./brand.jsx";
+
 // Line icons, 20 × 20, 1.4px strokes in the current colour (styles.css .ic).
 
 const svg = (d) => <svg viewBox="0 0 20 20" aria-hidden="true">{d}</svg>;
 
 export const I = {
-  mark: (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M3 15.5c4.5 0 4.5-7 9-7s4.5 7 9 7" />
-      <circle cx="3" cy="15.5" r="1.7" fill="var(--ok)" stroke="none" />
-      <circle cx="21" cy="15.5" r="1.7" fill="var(--ink)" stroke="none" />
-    </svg>
-  ),
+  mark: <Mark />,
   x: svg(<path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />),
   back: svg(<path d="M12 4.5 6.5 10l5.5 5.5" />),
   next: svg(<path d="M8 4.5 13.5 10 8 15.5" />),
