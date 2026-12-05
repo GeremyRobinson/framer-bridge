@@ -145,7 +145,7 @@ function Hero() {
         <div className="t-hero-in" style={{ opacity: 1 - p * 1.6, transform: `translateY(${-p * 80}px) scale(${1 - p * 0.08})` }}>
           <span className="t-logo"><Mark /></span>
           <h1 className="t-mega">Bridge</h1>
-          <p className="t-lead">Your sites, code, hosting, data and Claude.<br />On one canvas. Kept in sync.</p>
+          <p className="t-lead">Framer, GitHub, Vercel, Supabase, your domains and your AI.<br />All wired up on one canvas.</p>
           <div className="t-cta"><a className="btn primary t-big" href={APP}>Try it</a><a className="btn t-big t-ghost" href={APP}><span className="ic">{I.github}</span>Continue with GitHub</a></div>
         </div>
       </div>
@@ -169,8 +169,8 @@ function Pipeline() {
     <section ref={ref} className="t-sec lt">
       <div className="t-wrap t-center">
         <p className="t-eye">Sync</p>
-        <h2 className="t-display">Publish once.<br />It ships itself.</h2>
-        <p className="t-lead">Hit publish in Framer. Bridge exports the site, rebuilds it, commits it and deploys it, while you watch every block light up.</p>
+        <h2 className="t-display">Hit publish.<br />We've got it from here.</h2>
+        <p className="t-lead">Bridge grabs your Framer site, turns it into code, pushes it to GitHub and puts it live. You just watch the blocks light up.</p>
       </div>
       <Fit w={1240} className="t-stage">
         <div className="t-pipe" style={{ height: 330 }}>
@@ -202,10 +202,10 @@ function Pipeline() {
 // ------------------------------------------------------------------ the pill, like an island
 
 const MOODS = [
-  { key: "up", lead: <span className="mark"><Mark /></span>, title: "4 projects", mu: "all up", end: <span className="pdots">{["ok", "ok", "ok", "ok"].map((s, i) => <i key={i} className={`pdot ${s}`} />)}</span>, say: "All quiet. Everything's up." },
-  { key: "sync", lead: <Spin />, title: "Syncing issei-en", mu: "Exporting pages", end: "clock", track: true, say: "Something's moving. It shows you what." },
-  { key: "err", lead: <Dot st="err" />, title: "studio", mu: "Export failed", end: <Btn>Try again</Btn>, say: "Something broke. It comes first, with the fix." },
-  { key: "done", lead: <Dot st="ok" ping />, title: "issei-en is live", mu: "in 0:58", end: null, say: "Done. Live, and timed." },
+  { key: "up", lead: <span className="mark"><Mark /></span>, title: "4 projects", mu: "all up", end: <span className="pdots">{["ok", "ok", "ok", "ok"].map((s, i) => <i key={i} className={`pdot ${s}`} />)}</span>, say: "Everything's fine. Go make something." },
+  { key: "sync", lead: <Spin />, title: "Syncing issei-en", mu: "Exporting pages", end: "clock", track: true, say: "Something's syncing. Here's where it's at." },
+  { key: "err", lead: <Dot st="err" />, title: "studio", mu: "Export failed", end: <Btn>Try again</Btn>, say: "Something broke. The fix is right there." },
+  { key: "done", lead: <Dot st="ok" ping />, title: "issei-en is live", mu: "in 0:58", end: null, say: "Live. 58 seconds, start to finish." },
 ];
 function Moods() {
   const ref = useRef(null);
@@ -231,7 +231,7 @@ function Moods() {
     <section ref={ref} className="t-sec dk">
       <div className="t-wrap t-center">
         <p className="t-eye">The pill</p>
-        <h2 className="t-display">Knows before<br />you do.</h2>
+        <h2 className="t-display">Bad news<br />comes first.</h2>
       </div>
       <div className="t-island-stage">
         <div className="t-island" style={{ width: w, transform: `scale(${zoom})`, marginBottom: 40 * (zoom - 1) }}><div key={m.key} className="t-island-in">{body(m)}</div></div>
@@ -246,10 +246,10 @@ function Moods() {
 // ------------------------------------------------------------------ one block, taken apart
 
 const PARTS = [
-  ["Its kind, in colour", "Code is violet. Every kind has one colour, and it's never green, amber or red."],
-  ["What it's for", "The rows that matter, grouped on soft grey."],
-  ["The last run", "When it ran, how it went, when it runs next, how long it took."],
-  ["Two weeks at a glance", "Every deploy, day by day."],
+  ["Colour says what it is", "Violet means code. Green, amber and red are saved for trouble."],
+  ["The stuff you'd check", "Which repo, who can see it. The things you'd go looking for."],
+  ["Its last run", "When, how it went, what's next and how long it took."],
+  ["The last two weeks", "One bar per day of deploys."],
 ];
 function Anatomy() {
   const ref = useRef(null);
@@ -261,8 +261,8 @@ function Anatomy() {
       <div className="t-sticky t-anat-in">
         <div className="t-anat-text">
           <p className="t-eye">Blocks</p>
-          <h2 className="t-display">Every block.<br />One anatomy.</h2>
-          <p className="t-lead">Framer, GitHub, Vercel, Supabase, Claude: each one built the same way, so you only learn it once.</p>
+          <h2 className="t-display">Learn one.<br />Know them all.</h2>
+          <p className="t-lead">Your site, your repo, your database, your AI. Every block is laid out the same way.</p>
         </div>
         <div className="t-anat-stage">
           <div className="t-anat-box" style={{ width: 256 * 1.25 + 356, height: (312 + 3 * gap) * 1.25 }}>
@@ -311,7 +311,7 @@ function Timeline() {
     <section ref={ref} className="t-sec dk">
       <div className="t-wrap t-center">
         <p className="t-eye">The timeline</p>
-        <h2 className="t-display">Watch every<br />second.</h2>
+        <h2 className="t-display">Stop hitting<br />refresh.</h2>
       </div>
       <div className="t-clock"><span className="t-num">{mmss(Math.min(now, 64))}</span><span className="t-of">/ 1:05</span></div>
       <p className="t-doing">{now >= 64 ? <Dot st="ok" /> : <Spin />}<span>{doing}</span></p>
@@ -333,8 +333,8 @@ function Colours() {
     <section ref={ref} className={`t-sec lt${on ? " in" : ""}`}>
       <div className="t-wrap t-center">
         <p className="t-eye">Colour</p>
-        <h2 className="t-display">Six kinds.<br />Six colours.</h2>
-        <p className="t-lead">Read a whole project from across the room. Green, amber and red are kept for one thing only: how it's doing.</p>
+        <h2 className="t-display">Colour-coded,<br />obviously.</h2>
+        <p className="t-lead">Teal is design, violet is code, blue is hosting, pink is data, clay is AI. Green, amber and red? Only for how things are going.</p>
       </div>
       <Fit w={1120} className="t-stage">
         <div className="t-kinds">
@@ -362,7 +362,7 @@ function Claude() {
   const spec = {
     t0: -120, t1: 24, nowAt: null, end: 0, running: true,
     ticks: [[-120, "−2h"], [-90, "−1h 30m"], [-60, "−1h"], [-30, "−30m"], [0, "now"]],
-    lanes: [{ key: "u", cat: "ai", icon: "claude", name: "Claude · Ultra", note: "@claude" }, { key: "p", cat: "ai", icon: "claude", name: "Claude · Pro", note: "@claude-pro" }],
+    lanes: [{ key: "u", cat: "ai", icon: "claude", name: "Claude · Ultra", note: "@claude" }, { key: "p", cat: "ai", icon: "claude", name: "Claude · Pro", note: "@claude-pro" }, { key: "n", cat: "address", icon: "plus", name: "Your next AI", note: "coming soon" }],
     items: [
       { lane: 0, s: -116, e: -100, label: "#11 Score shows the wrong winner", o: "ok" }, { lane: 0, s: -44, e: -34, label: "PR #10 Review", o: "ok" },
       { lane: 1, s: -110, e: -104, label: "#7 Typo on About", o: "ok" }, { lane: 1, s: -80, e: -62, label: "#8 New journal layout", o: "ok" },
@@ -373,9 +373,9 @@ function Claude() {
   return (
     <section ref={ref} className="t-sec dk t-clay">
       <div className="t-wrap t-center">
-        <p className="t-eye">Claude</p>
-        <h2 className="t-display">Two Claudes.<br />One repository.</h2>
-        <p className="t-lead">A block for each of your Claude accounts. Mention one in an issue, and it gets to work, on its own key, on the timeline.</p>
+        <p className="t-eye">Multiplayer mode</p>
+        <h2 className="t-display">Bring your<br />whole crew.</h2>
+        <p className="t-lead">Hook up as many AI accounts as you've got. Each one gets its own name to call, its own key and its own lane. Claude's in today. Other AIs are next.</p>
       </div>
       <Fit w={1180} className="t-stage" center>
         <div className="t-claude">
@@ -404,8 +404,8 @@ function Find() {
   return (
     <section ref={ref} className="t-sec lt">
       <div className="t-wrap t-center">
-        <p className="t-eye">Search</p>
-        <h2 className="t-display">One shortcut.<br />Anything.</h2>
+        <p className="t-eye">⌘K</p>
+        <h2 className="t-display">Just type what<br />you're after.</h2>
       </div>
       <div className="t-find">
         <div className="t-keys"><span className={`t-key${pressed ? " down" : ""}`}>⌘</span><span className={`t-key${pressed ? " down" : ""}`}>K</span></div>
@@ -427,7 +427,7 @@ function Keys() {
     <section ref={ref} className={`t-sec dk${on ? " in" : ""}`}>
       <div className="t-wrap t-center">
         <span className="t-lock">{I.lock}</span>
-        <h2 className="t-display">Your keys<br />stay yours.</h2>
+        <h2 className="t-display">Not even we can<br />see your keys.</h2>
       </div>
       <Fit w={980} className="t-stage">
         <div className="t-seal">
@@ -439,9 +439,9 @@ function Keys() {
         </div>
       </Fit>
       <div className="t-wrap t-three">
-        <div><b>Sealed before it leaves.</b><p>Keys are locked with your repository's own key, right in the page.</p></div>
-        <div><b>Read only, where it can be.</b><p>Supabase is only ever read. Vercel shows names, never values.</p></div>
-        <div><b>Nothing kept.</b><p>Your sign-in stays in this browser. Bridge remembers your canvas.</p></div>
+        <div><b>Locked on the spot.</b><p>Your keys get encrypted right in your browser, before they go anywhere.</p></div>
+        <div><b>Look, don't touch.</b><p>Bridge only reads your Supabase data. It sees your Vercel variable names, never what's in them.</p></div>
+        <div><b>Nothing stored.</b><p>Your sign-in lives in your browser. All Bridge keeps is your canvas.</p></div>
       </div>
     </section>
   );
@@ -470,7 +470,7 @@ export function Tour() {
       <section className="t-sec dk t-end">
         <div className="t-wrap t-center">
           <span className="t-logo"><Mark /></span>
-          <h2 className="t-mega sm">Try Bridge.</h2>
+          <h2 className="t-mega sm">Go on,<br />try it.</h2>
           <div className="t-cta"><a className="btn primary t-big" href={APP}>Try it</a><a className="btn t-big t-ghost" href={APP}><span className="ic">{I.github}</span>Continue with GitHub</a></div>
         </div>
       </section>

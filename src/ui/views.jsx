@@ -33,7 +33,7 @@ const RunHead = ({ title, state, nav }) => (
 const REASONS = [
   ["design", I.joined, "Everything on one canvas", "Framer, GitHub, Vercel, Supabase and your domains, joined like blocks."],
   ["code", I.sync, "Kept in sync", "Publish in Framer and your live site follows, step by step."],
-  ["ai", I.claude, "Claude in your repositories", "Mention @claude in an issue, and it gets to work."],
+  ["ai", I.claude, "Multiplayer mode", "Put your AI accounts to work in your repos. Claude today, more soon."],
 ];
 
 /** The sign-in, as a welcome: the mark, "Welcome to Bridge", three reasons, the privacy promise, one button. */
