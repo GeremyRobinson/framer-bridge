@@ -140,7 +140,7 @@ ok((await css(".map > .card", "backgroundColor")) === "rgb(255, 255, 255)" && (a
 ok((await css(".map > .card", "letterSpacing")) === "normal" || (await css(".map > .card", "letterSpacing")) === "0px", "no letter spacing");
 ok((await css(".map > .card", "fontVariantNumeric")) === "tabular-nums", "numbers are tabular");
 ok(await page.evaluate(() => { const c = document.querySelector(".map > .card:not(.compact)"), i = c.querySelector(".inset .row .k"); return Math.round(i.getBoundingClientRect().left - c.getBoundingClientRect().left) === 20; }), "card text starts 20px from the card's edge");
-ok((await page.locator(".map > .card").first().evaluate((el) => el.querySelector(".card-hd").getBoundingClientRect().height)) === 40, "the header row is 40px");
+ok((await page.locator(".map > .card").first().evaluate((el) => el.querySelector(".card-hd").offsetHeight)) === 40, "the header row is 40px");
 
 console.log("Ports and project tags");
 const portY = await page.evaluate(() => { const c = document.querySelector('.map > .card[data-b="r:tester/issei-en"]'), r = c.getBoundingClientRect(), k = r.width / c.offsetWidth; const p = c.querySelector(".port.out").getBoundingClientRect(), q = c.querySelector(".port.in").getBoundingClientRect(); return { out: (p.top + p.height / 2 - r.top) / k, inY: (q.top + q.height / 2 - r.top) / k, outside: p.left > r.right - 4 * k && q.right < r.left + 4 * k }; });

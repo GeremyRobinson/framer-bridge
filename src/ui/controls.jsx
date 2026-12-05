@@ -94,7 +94,7 @@ export function Home({ g, nav, phone }) {
 // ------------------------------------------------------------------ a new block: what is it?
 
 const KIND_NOTE = {
-  framer: "A published site", repo: "A repository", vercel: "Hosting, from its repository",
+  framer: "A published site", webflow: "A published site", wordpress: "A site, kept as a static copy", repo: "A repository", vercel: "Hosting, from its repository",
   supabase: "Data and sign-in", claude: "A Claude account, answering in your repositories", domain: "An address", pages: "Hosting",
 };
 /** The kinds a new block can be: picking one continues into its step. */

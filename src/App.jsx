@@ -13,7 +13,7 @@ const checking = new Set();
 import { Island } from "./ui/Island.jsx";
 import { Canvas, Stack } from "./ui/Canvas.jsx";
 import { SidePanel } from "./ui/Panel.jsx";
-import { Spin } from "./ui/masters.jsx";
+import { Spin, Dot } from "./ui/masters.jsx";
 import { SignIn, Welcome, Choose, Setup, LinkSetup, allowedFor } from "./ui/views.jsx";
 import { applyTheme } from "./ui/sections.jsx";
 import { Pill } from "./ui/bar.jsx";
@@ -120,7 +120,7 @@ export function App() {
       // keeps every other one as drawn (which ⌘Z takes back).
       connect: (a, b) => {
         const m = meaning(a, b);
-        if (m === "sync") set({ view: "setup", setup: { framerUrl: a.url, full: b.full, isNew: false }, pending: null });
+        if (m === "sync") set({ view: "setup", setup: { framerUrl: a.url, builder: a.type, full: b.full, isNew: false }, pending: null });
         else if (m === "copy") set({ view: "link", link: { src: a.full, dest: b.full, isNew: false }, pending: null });
         // Claude onto a repository: add the account there, in its panel (the key is asked for).
         else if (m === "ai") set({ view: "pill", pending: null, panel: "block", sel: a.id, section: "repos", aiRepo: b.full });
@@ -154,7 +154,7 @@ export function App() {
   }, [nav, ui.view, ui.section, ui.panel, ui.timeline]);
 
   let view = ui.view, content, width = VIEW_W;
-  if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="msg"><Spin /><span className="title">Opening Bridge</span></span></div>; width = "fit"; }
+  if (S.phase === "starting") { view = "starting"; content = <div className="pill"><span className="msg"><Spin /><span className="title">{S.startError ? "Can't reach GitHub" : "Opening Bridge"}</span>{S.startError && <span className="mu">Trying again</span>}</span></div>; width = "fit"; }
   else if (S.phase === "signedOut") { view = "signin"; content = <SignIn />; width = SIGNIN_W; }
   else {
     const props = { g, ui, nav, phone };
@@ -170,13 +170,16 @@ export function App() {
     document.body.dataset.timeline = ui.timeline ? ui.timeline.tab : "";
   }, [view, ui.panel, ui.section, ui.timeline]);
   const out = view === "signin" || view === "welcome" || view === "starting";
+  // The pill shows what Bridge says (say()); while another view is open, the view does.
+  const note = S.phase === "in" && view !== "pill" && S.note;
+  const toast = note ? <div className="i-toast" role="status">{note.state === "busy" ? <Spin /> : <Dot st={note.state === "err" ? "err" : note.state === "ok" ? "ok" : "idle"} />}<span>{note.text}</span></div> : null;
   return (
     <>
       {S.phase === "in" && (phone ? <Stack g={g} ui={ui} nav={nav} out={out} /> : <Canvas g={g} ui={ui} nav={nav} out={out} />)}
       {S.phase !== "in" && <div className="screen out" />}
       {S.phase === "in" && !out && ui.timeline && <TimelineDock ui={ui} nav={nav} />}
       {S.phase === "in" && !out && <SidePanel g={g} ui={ui} nav={nav} />}
-      <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"}>{content}</Island>
+      <Island viewKey={key} width={width} center={view === "signin" || view === "welcome"} toast={toast}>{content}</Island>
     </>
   );
 }

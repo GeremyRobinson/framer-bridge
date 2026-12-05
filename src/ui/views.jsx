@@ -2,7 +2,7 @@
 // only what it must ask: a repository, a Supabase project, an address, a link's folders).
 // Each view gets the canvas graph (g) and nav; all reading and writing goes through lib/.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { S, say, setProject, setLinks, addRepo, addSite, removeSite, addRepoSource, removeRepoSource, oneClick, signInWithGitHub, signInWithToken, parseRepo, addWire, removeWire } from "../lib/bridge.js";
 import { record } from "../lib/undo.js";
 import { onVercel } from "../lib/status.js";
@@ -15,11 +15,18 @@ import { Mark } from "./brand.jsx";
 import { host, normalizeDomain, suggestName } from "../lib/format.js";
 import { Spin, Dot, Btn, Actions, Inline, Group, Rows, Props, PropText, PropValue, PropSelect, PropToggle, Item, Pick, Search, Tile, Note, Err, View, Head, useSteps } from "./masters.jsx";
 import { I } from "./icons.jsx";
+import { BUILDERS, SITE_TYPES, isSite, sourceName } from "../lib/builders.js";
 import { SupabasePick } from "./systemViews.jsx";
 import { VercelConnect, SupabaseConnect } from "./sections.jsx";
 import { hasSupabaseToken } from "../lib/systems.js";
 import { Kinds } from "./controls.jsx";
 import { loadRepo } from "../lib/systems.js";
+/** Whether the view is still on screen (a long action can be hidden while it runs). */
+function useShown() {
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
+  return shown;
+}
 /** A view's head with Back (to Home, unless onBack) and Close. */
 const BackHead = ({ title, note, onBack, nav }) => <Head back={onBack || nav.home} title={title} note={note} onClose={nav.close} />;
 /** The head while a long action runs: its progress in the lead, and Hide. */
@@ -31,7 +38,7 @@ const RunHead = ({ title, state, nav }) => (
 
 /** Why Bridge is worth it, in three rows: an icon in its kind's colour, a line, a sentence. */
 const REASONS = [
-  ["design", I.joined, "Everything on one canvas", "Framer, GitHub, Vercel, Supabase and your domains, joined like blocks."],
+  ["design", I.joined, "Everything on one canvas", "Framer, Webflow, WordPress, GitHub, Vercel, Supabase and your domains, joined like blocks."],
   ["code", I.sync, "Kept in sync", "Publish in Framer and your live site follows, step by step."],
   ["ai", I.claude, "Multiplayer mode", "Put your AI accounts to work in your repos. Claude today, more soon."],
 ];
@@ -43,6 +50,7 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [useToken, setUseToken] = useState(!oneClick());
   const go = async () => {
+    if (busy) return;
     if (!token.trim()) return setErr("Paste a GitHub token first.");
     setBusy(true); setErr("");
     try { await signInWithToken(token.trim()); } catch (e) { setErr(e.message); setBusy(false); }
@@ -111,12 +119,12 @@ export function Welcome({ nav }) {
 
 // ------------------------------------------------------------------ making a new block
 
-const KIND_ORDER = ["framer", "repo", "vercel", "supabase", "claude", "domain"];
+const KIND_ORDER = [...SITE_TYPES, "repo", "vercel", "supabase", "claude", "domain"];
 /** What a new block can be, given what its cable comes from. */
 export function allowedFor(from) {
-  const any = ["framer", "repo", "supabase", "claude"];
+  const any = [...SITE_TYPES, "repo", "supabase", "claude"];
   if (from?.type === "pages" || from?.type === "vercel") return from.project ? ["domain", ...any] : any;
-  if (from?.type === "framer") return ["repo", "framer", "supabase"];
+  if (isSite(from?.type)) return ["repo", ...SITE_TYPES, "supabase"];
   if (from?.type === "claude") return ["repo"];
   return any;
 }
@@ -158,11 +166,11 @@ export function Choose({ ui, nav, g, phone }) {
     );
   }
   const query = q.trim().toLowerCase();
-  const fromSite = from?.type === "framer";
-  // A Framer site connects to a repository that isn't a site yet; a repository copies into any other.
+  const fromSite = isSite(from?.type);
+  // A published site connects to a repository that isn't a site yet; a repository copies into any other.
   const repos = S.allRepos.filter((r) => (fromSite ? !S.projects.has(r.full_name) : r.full_name !== from?.full) && (!query || r.full_name.toLowerCase().includes(query)));
   const pickRepo = (full, isNew = false) => {
-    if (fromSite) return nav.to("setup", { setup: { framerUrl: from.url, full, isNew } });
+    if (fromSite) return nav.to("setup", { setup: { framerUrl: from.url, builder: from.type, full, isNew } });
     if (from?.type === "repo") return nav.to("link", { link: { src: from.full, dest: full, isNew } });
     // From a Claude block: add that account to the repository, in its panel.
     if (from?.type === "claude") { nav.block(from.id); nav.section("repos"); nav.aiRepo(full); return; }
@@ -173,12 +181,13 @@ export function Choose({ ui, nav, g, phone }) {
     nav.block(`r:${full}`);
   };
   const addTyped = async () => {
+    if (busy) return;
     setErr("");
     try {
-      if (kind === "framer") {
-        const url = addSite(typed), id = `f:${url}`;
+      if (isSite(kind)) {
+        const url = addSite(typed, kind), id = `f:${url}`;
         if (from) addWire(from.id, id);
-        record({ label: `Added ${host(url)}`, undo: () => { removeSite(url); if (from) removeWire(from.id, id); }, redo: () => { addSite(url); if (from) addWire(from.id, id); } });
+        record({ label: `Added ${host(url)}`, undo: () => { removeSite(url); if (from) removeWire(from.id, id); }, redo: () => { addSite(url, kind); if (from) addWire(from.id, id); } });
         return nav.block(id, true);
       }
       if (kind === "domain") {
@@ -193,10 +202,10 @@ export function Choose({ ui, nav, g, phone }) {
   };
   return (
     <View head={<BackHead title={KINDS[kind].name} note={from ? `From ${from.name}` : "New block"} onBack={back} nav={nav} />}>
-      {kind === "framer" || kind === "domain" ? (
+      {isSite(kind) || kind === "domain" ? (
         <>
-          <Props><PropText k={kind === "framer" ? "Published site" : "Domain"} value={typed} onChange={setTyped} placeholder={kind === "framer" ? "yoursite.framer.website" : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
-          <Note>{kind === "framer" ? "The address visitors see, not the editor link." : "Bridge then shows the DNS records to add where your domain is managed, and checks them."}</Note>
+          <Props><PropText k={isSite(kind) ? "Published site" : "Domain"} value={typed} onChange={setTyped} placeholder={isSite(kind) ? BUILDERS[kind].placeholder : "www.example.com"} autoFocus onEnter={addTyped} name="typed" /></Props>
+          <Note>{isSite(kind) ? BUILDERS[kind].hint : "Bridge then shows the DNS records to add where your domain is managed, and checks them."}</Note>
           {kind === "domain" && <DomainSuggest p={S.projects.get(from?.project)} onPick={setTyped} />}
           <Err>{err}</Err>
           <Actions><Btn primary onClick={addTyped} disabled={busy}>{busy ? "Adding…" : "Add"}</Btn></Actions>
@@ -223,7 +232,7 @@ function DomainSuggest({ p, onPick }) {
   const [d, setD] = useState(null);
   useEffect(() => { if (p) framerDomain(p, []).then(setD, () => {}); }, [p?.full]);
   if (!d) return null;
-  return <Note>The Framer site is published on {d[0]}. <Inline onClick={() => onPick(d[0])}>Use it</Inline></Note>;
+  return <Note>The {sourceName(p)} site is published on {d[0]}. <Inline onClick={() => onPick(d[0])}>Use it</Inline></Note>;
 }
 
 const FRAMEWORKS = { nextjs: "Next.js", vite: "Vite", astro: "Astro", remix: "Remix", sveltekit: "SvelteKit", "sveltekit-1": "SvelteKit", nuxtjs: "Nuxt", gatsby: "Gatsby", "create-react-app": "React" };
@@ -257,7 +266,9 @@ function VercelPick({ g, nav }) {
     const b = there(full);
     if (b) { say(`${label} is already on the canvas`, ""); return nav.block(b.id, true); }
     setBusy(full); setNone(null);
+    const fresh = !S.looseRepos.includes(full);
     addRepoSource(full);
+    if (fresh) record({ label: `Added ${label}`, undo: () => removeRepoSource(full), redo: () => addRepoSource(full) });
     const info = await loadRepo(full);
     setBusy(null);
     if (info.err) { say(`Couldn't read ${full} on GitHub`, "err"); return nav.block(`r:${full}`, true); }
@@ -318,9 +329,13 @@ export function Setup({ ui, nav }) {
   const [err, setErr] = useState("");
   const [state, setState] = useState("form");
   const steps = useSteps();
+  const shown = useShown();
+  // A new repository an earlier try already created: the next try uses it as it is.
+  const made = useRef(null);
   const repo = S.allRepos.find((r) => r.full_name === s.full);
   const vercel = s.isNew ? priv : !!repo?.private;
   const go = async () => {
+    if (state === "running") return;
     setErr("");
     let full = s.full;
     if (s.isNew) {
@@ -329,12 +344,18 @@ export function Setup({ ui, nav }) {
     }
     setState("running");
     try {
-      const { config } = await connectSite({ framerUrl: s.framerUrl, full, isNew: s.isNew, private: priv, domain: normalizeDomain(domain), vercel }, steps.step);
+      const { config } = await connectSite({ framerUrl: s.framerUrl, builder: s.builder, full, isNew: s.isNew && made.current !== full, private: priv, domain: normalizeDomain(domain), vercel }, steps.step);
       if (s.isNew) addRepo({ full_name: full, private: priv, permissions: { push: true }, created_at: new Date().toISOString() });
       setProject(full, config);
+      if (!shown.current) say(`Connected ${host(s.framerUrl)} to ${full.split("/")[1]}. The first sync is running.`);
       steps.step(vercel ? "Connected. When the first sync finishes, link the repository to Vercel from its Vercel block." : domain ? `Connected. Now point ${normalizeDomain(domain)} at ${S.me.login.toLowerCase()}.github.io: its block shows how.` : "Connected. The first sync is running.").done();
       setState(`done:${full}`);
-    } catch { setState("failed"); }
+    } catch (e) {
+      if (e.created) made.current = full;
+      // Hidden while it ran: the bar says what the steps would have.
+      if (!shown.current) say(`Couldn't connect ${host(s.framerUrl)}: ${friendly(e)}`, "err");
+      setState("failed");
+    }
   };
   if (state !== "form") {
     return (
@@ -348,7 +369,7 @@ export function Setup({ ui, nav }) {
   return (
     <View head={<BackHead title="Connect a site" onBack={() => nav.back()} nav={nav} />}>
       <Props>
-        <PropValue k="Framer site">{host(s.framerUrl)}</PropValue>
+        <PropValue k={(BUILDERS[s.builder] || BUILDERS.framer).kind}>{host(s.framerUrl)}</PropValue>
         {s.isNew ? <PropText k="New repository" value={name} onChange={setName} name="repo-name" /> : <PropValue k="Repository">{s.full}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
         {!vercel && <PropText k="Custom domain" value={domain} onChange={setDomain} placeholder="Optional" name="domain" />}
@@ -375,6 +396,8 @@ export function LinkSetup({ ui, nav }) {
   const [err, setErr] = useState("");
   const [state, setState] = useState("form");
   const steps = useSteps();
+  const shown = useShown();
+  const made = useRef(null);
   useEffect(() => {
     Promise.all([gh(`/repos/${s.src}`), gh(`/repos/${s.src}/branches?per_page=100`)]).then(([repo, bs]) => {
       setBranches(bs.map((x) => x.name)); setBranch(repo.default_branch);
@@ -382,6 +405,7 @@ export function LinkSetup({ ui, nav }) {
   }, [s.src]);
   const onFrom = (v) => { setFrom(v); if (!touched) setInto(v.trim().replace(/\/+$/, "").split("/").pop() || s.src.split("/")[1]); };
   const go = async () => {
+    if (state === "running") return;
     setErr("");
     let dest = s.dest, checked;
     try {
@@ -394,14 +418,19 @@ export function LinkSetup({ ui, nav }) {
     } catch (e) { return setErr(e.message); }
     setState("running");
     try {
-      const r = await createLink({ src: s.src, dest, isNew: s.isNew, private: priv, branch, propose, ...checked }, steps.step);
+      const r = await createLink({ src: s.src, dest, isNew: s.isNew && made.current !== dest, private: priv, branch, propose, ...checked }, steps.step);
       if (s.isNew) addRepo(r.destRepo);
       removeRepoSource(s.src);
       setLinks(dest, r.links);
       if (r.srcLinks) setLinks(s.src, r.srcLinks);
       steps.step(`Linked. Pushes to ${branch} now copy over to ${dest.split("/")[1]}/${checked.into}.`).done();
+      if (!shown.current) say(`Linked ${s.src.split("/")[1]} to ${dest.split("/")[1]}`);
       setState(`done:${dest}`);
-    } catch { setState("failed"); }
+    } catch (e) {
+      if (e.created) made.current = dest;
+      if (!shown.current) say(`Couldn't link ${s.src.split("/")[1]} to ${dest.split("/")[1]}: ${friendly(e)}`, "err");
+      setState("failed");
+    }
   };
   if (state !== "form") {
     return (

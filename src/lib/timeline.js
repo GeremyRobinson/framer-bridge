@@ -6,6 +6,7 @@
 import { model, onVercel, liveUrl } from "./status.js";
 import { host } from "./format.js";
 import { runTitle, runState } from "./ai.js";
+import { BUILDERS, builderOfProject } from "./builders.js";
 
 const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
@@ -13,9 +14,9 @@ export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.flo
 /** A site's four systems, as lanes: where it's designed, its code, its host, its address. */
 export function siteLanes(p) {
   const name = p.full.split("/")[1];
-  const framer = p.config?.source ? host(p.config.source) : "";
+  const framer = p.config?.framerUrl ? host(p.config.framerUrl) : "";
   return [
-    { key: "framer", cat: "design", icon: "framer", name: "Framer", note: framer },
+    { key: "framer", cat: "design", icon: builderOfProject(p), name: BUILDERS[builderOfProject(p)].name, note: framer },
     { key: "github", cat: "code", icon: "repo", name: "GitHub", note: name },
     { key: "host", cat: "host", icon: onVercel(p) ? "vercel" : "globe", name: onVercel(p) ? "Vercel" : "GitHub Pages" },
     { key: "address", cat: "address", icon: "domain", name: host(p.config?.domain ? `https://${p.config.domain}/` : liveUrl(p)) },

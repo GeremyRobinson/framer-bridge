@@ -1,7 +1,7 @@
 // Picking a Supabase project for a new block.
 
 import { useEffect, useState } from "react";
-import { S, say, addData, removeData, addWire } from "../lib/bridge.js";
+import { S, say, addData, removeData, addWire, removeWire, setImpact } from "../lib/bridge.js";
 import { record } from "../lib/undo.js";
 import { supa, loadSupabase, hasSupabaseToken } from "../lib/systems.js";
 import { Pick, Note, Err } from "./masters.jsx";
@@ -30,7 +30,13 @@ export function SupabasePick({ to, from, nav, g }) {
     const fresh = !S.data.some((d) => d.ref === p.ref);
     addData(p, to);
     if (from) addWire(from.id, `s:${p.ref}`);
-    if (fresh) record({ label: `Added ${p.name}`, undo: () => removeData(p.ref), redo: () => { addData(p, to); if (from) addWire(from.id, `s:${p.ref}`); loadSupabase(p.ref, { usage: true }); } });
+    // Undo keeps what was written on the block and the cables drawn from it, for redo.
+    let kept = null;
+    if (fresh) record({
+      label: `Added ${p.name}`,
+      undo: () => { kept = { impact: S.data.find((d) => d.ref === p.ref)?.impact || "", wires: S.wires.filter((w) => w.from === `s:${p.ref}` || w.to === `s:${p.ref}`) }; removeData(p.ref); for (const w of kept.wires) removeWire(w.from, w.to); },
+      redo: () => { addData(p, to); if (from) addWire(from.id, `s:${p.ref}`); for (const w of kept?.wires || []) addWire(w.from, w.to); if (kept?.impact) setImpact(p.ref, kept.impact); loadSupabase(p.ref, { usage: true }); },
+    });
     say(target ? `${p.name} now feeds ${target.name}` : from ? `Connected ${from.name} to ${p.name}` : `Added ${p.name}`);
     loadSupabase(p.ref, { usage: true });
     nav.block(`s:${p.ref}`);

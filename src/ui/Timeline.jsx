@@ -230,16 +230,19 @@ function SiteDock({ ui, nav }) {
   const full = ui.timeline?.full;
   const p = S.projects.get(full);
   const tab = ui.timeline?.tab || "sync";
-  const [pick, setPick] = useState(0); // which run: 0 is the latest
+  // The chosen run, by its id, so it stays the same run when a newer one arrives; null
+  // follows the latest. One that has left the list: the oldest still there.
+  const [pick, setPick] = useState(null);
   const wall = useNow(250);
   const [ref, width] = useWidth();
   const dock = useDockHeight(!!p);
   const runs = p?.runs || [];
-  const i = Math.min(pick, Math.max(0, runs.length - 1));
+  const at = pick == null ? 0 : runs.findIndex((r) => r.id === pick);
+  const i = at < 0 ? Math.max(0, runs.length - 1) : at;
   const run = runs[i];
   const spec = p?.loaded && run && tab === "sync" ? syncSpec(p, run, wall) : null;
   const [replay, setReplay] = useReplay(spec?.end || 0, run?.id);
-  useEffect(() => setPick(0), [full]);
+  useEffect(() => setPick(null), [full]);
   // A narrow dock opens Activity at its newest end, where now is.
   useLayoutEffect(() => { const el = ref.current; if (el && tab === "activity") el.scrollLeft = el.scrollWidth; }, [tab, full, width]);
   if (!p) return null;
@@ -271,9 +274,9 @@ function SiteDock({ ui, nav }) {
           {st ? <Dot st={st} /> : <Spin />}<span className="mu clip">{words}</span>
         </div>
         <span className="tl-runs">
-          <Round label="Earlier run" disabled={i >= runs.length - 1} onClick={() => setPick(i + 1)}>{I.back}</Round>
+          <Round label="Earlier run" disabled={i >= runs.length - 1} onClick={() => setPick(runs[i + 1].id)}>{I.back}</Round>
           <span className="s mu" title={dayFmt(runAt)}>{i === 0 ? (spec.running ? "Now" : "Latest") : dayFmt(runAt)}</span>
-          <Round label="Later run" disabled={i === 0} onClick={() => setPick(i - 1)}>{I.next}</Round>
+          <Round label="Later run" disabled={i === 0} onClick={() => setPick(i - 1 > 0 ? runs[i - 1].id : null)}>{I.next}</Round>
         </span>
         <span className="clock">{mmss(t ?? spec.end)}{spec.typical ? <span className="mu">/ {mmss(spec.typical)}</span> : spec.running ? <span className="mu">so far</span> : null}</span>
         {!spec.running && <Round label={replay?.playing ? "Pause" : replay ? "Play" : "Replay"} onClick={() => setReplay(replay ? { ...replay, playing: !replay.playing } : { t: 0, playing: true })}>{replay?.playing ? I.pause : I.play}</Round>}

@@ -116,12 +116,17 @@ function page(webPage) {
   (function index(el) { byId.set(el.id, el); el.children.forEach(index); })(tree);
   const breakpoints = [{ name: primary.name, width: parseFloat(primary.width) }];
   const skipped = [];
-  for (const f of frames.filter((f) => f !== primary)) {
+  // The stylesheet applies each size on top of the wider ones (max-width queries), so a
+  // size's overrides are what differs from the next wider size, not from the primary:
+  // otherwise a value only the tablet changes would stay changed on the phone.
+  const inEffect = new Map(); // layer id -> its properties at the size before this one
+  for (const f of frames.filter((f) => f !== primary).sort((a, b) => parseFloat(b.width) - parseFloat(a.width))) {
     breakpoints.push({ name: f.name, width: parseFloat(f.width) });
     (function walk(n) {
       const target = byId.get(n.id === f.id ? primary.id : n.originalId);
       if (!target) { skipped.push(`${f.name}: ${n.name || n.id} only exists at this size`); return; }
-      const mine = props(n), base = target.props;
+      const mine = props(n), base = inEffect.get(target.id) || target.props;
+      inEffect.set(target.id, mine);
       const diff = {};
       for (const k of new Set([...Object.keys(mine), ...Object.keys(base)])) {
         if (JSON.stringify(mine[k]) !== JSON.stringify(base[k])) diff[k] = mine[k] ?? null;

@@ -3,6 +3,7 @@
 
 import { gh, LEGACY, WORKFLOW_FILE, PULL_WORKFLOW } from "./github.js";
 import { secs, dayFmt, timeFmt, dur } from "./format.js";
+import { sourceName } from "./builders.js";
 
 export const pub = (r) => r?.publish || r?.framer; // older exports call it "framer"
 export const workflowOf = (p) => (p?.config?.legacy ? LEGACY.workflow : WORKFLOW_FILE);
@@ -21,38 +22,62 @@ export function liveUrl(p) {
   return repo.toLowerCase() === `${owner.toLowerCase()}.github.io` ? `https://${repo}/` : `https://${owner.toLowerCase()}.github.io/${repo}/`;
 }
 
-/** run id -> jobs, for runs that have finished (they never change again) */
+/**
+ * run id and attempt -> jobs, for runs that have finished (they never change again).
+ * Running a run again keeps its id and raises its attempt, so the attempt is in the key.
+ */
 const jobCache = new Map();
-async function jobsFor(full, run) {
-  if (jobCache.has(run.id)) return jobCache.get(run.id);
-  const jobs = (await gh(`/repos/${full}/actions/runs/${run.id}/jobs`).catch(() => ({ jobs: [] }))).jobs || [];
-  if (run.status === "completed" && jobs.length) jobCache.set(run.id, jobs);
+const attemptOf = (run) => `${run.id}:${run.run_attempt || 1}`;
+async function jobsFor(full, run, last) {
+  const key = attemptOf(run);
+  if (jobCache.has(key)) return jobCache.get(key);
+  // Not answered: what was known for this attempt stays.
+  const jobs = await gh(`/repos/${full}/actions/runs/${run.id}/jobs`).then((r) => r.jobs || [], () => last || []);
+  if (run.status === "completed" && jobs.length) jobCache.set(key, jobs);
   return jobs;
 }
 
-/** Fill in a project's runs, jobs, hosting and live state. Mutates p and returns it. */
-export async function loadStatus(p) {
+/** An answer GitHub didn't give. Whatever was known before stays as it was. */
+const FAILED = Symbol("failed");
+
+/**
+ * Fill in a project's runs, jobs, hosting and live state. Mutates p and returns it.
+ * A read GitHub doesn't answer (it is down, or the hourly limit is used up) changes
+ * nothing: an empty answer would say the site was never set up. light: skip what only
+ * changes by hand (GitHub Pages' settings, the workflow being paused).
+ */
+export async function loadStatus(p, { light = false } = {}) {
   const full = p.full;
+  light = light && p.loaded;
+  let failed = null;
+  const fail = (err) => { failed = err; return FAILED; };
   const [runs, pages, deployments, workflow] = await Promise.all([
-    gh(`/repos/${full}/actions/workflows/${workflowOf(p)}/runs?per_page=12`).catch(() => ({ workflow_runs: [] })),
-    onVercel(p) ? null : gh(`/repos/${full}/pages`).catch((err) => (err.status === 404 ? { missing: true } : null)),
+    gh(`/repos/${full}/actions/workflows/${workflowOf(p)}/runs?per_page=12`).catch(fail),
+    onVercel(p) ? null : light ? FAILED : gh(`/repos/${full}/pages`).catch((err) => (err.status === 404 ? { missing: true } : fail(err))),
     // On Vercel, the "Vercel" statuses Vercel's GitHub app puts on main's commits (newest
     // first); finding one also shows the repository is linked.
     onVercel(p)
-      ? gh(`/repos/${full}/commits/main/statuses?per_page=50`).then((ss) => ss.filter((x) => x.context?.startsWith("Vercel") && x.creator?.login?.startsWith("vercel")), () => [])
-      : gh(`/repos/${full}/deployments?environment=github-pages&per_page=1`).catch(() => []),
-    gh(`/repos/${full}/actions/workflows/${workflowOf(p)}`).catch(() => null),
+      ? gh(`/repos/${full}/commits/main/statuses?per_page=50`).then((ss) => ss.filter((x) => x.context?.startsWith("Vercel") && x.creator?.login?.startsWith("vercel")), fail)
+      : gh(`/repos/${full}/deployments?environment=github-pages&per_page=1`).catch(fail),
+    light ? FAILED : gh(`/repos/${full}/actions/workflows/${workflowOf(p)}`).catch((err) => (err.status === 404 ? null : fail(err))),
   ]);
-  p.runs = runs.workflow_runs || [];
-  const jobs = await Promise.all(p.runs.map((r) => jobsFor(full, r)));
+  p.readError = failed ? failed.message : null;
+  // Nothing known yet and GitHub isn't saying: still loading, not "never set up".
+  if (runs === FAILED && !p.runs) return p;
+  const lastJobs = p.jobs || new Map(), lastAttempt = p.attempts || new Map();
+  if (runs !== FAILED) p.runs = runs.workflow_runs || [];
+  const jobs = await Promise.all(p.runs.map((r) => jobsFor(full, r, lastAttempt.get(r.id) === attemptOf(r) ? lastJobs.get(r.id) : null)));
   p.jobs = new Map(p.runs.map((r, i) => [r.id, jobs[i]]));
-  p.pages = pages;
-  p.lastDeploy = onVercel(p) ? deployments.find((x) => x.state === "success")?.updated_at || null : deployments[0]?.created_at || null;
-  if (onVercel(p)) {
-    p.vercelLinked = deployments.length > 0;
-    p.vercelDeploys = deployments.slice(0, 5);
+  p.attempts = new Map(p.runs.map((r) => [r.id, attemptOf(r)]));
+  if (pages !== FAILED) p.pages = pages;
+  if (deployments !== FAILED) {
+    p.lastDeploy = onVercel(p) ? deployments.find((x) => x.state === "success")?.updated_at || null : deployments[0]?.created_at || null;
+    if (onVercel(p)) {
+      p.vercelLinked = deployments.length > 0;
+      p.vercelDeploys = deployments.slice(0, 5);
+    }
   }
-  p.paused = !!workflow?.state && workflow.state !== "active";
+  if (workflow !== FAILED) p.paused = !!workflow?.state && workflow.state !== "active";
   // The export report lives on the live site, so fetching it doubles as an uptime check.
   if (p.lastDeploy) {
     p.liveUp = false;
@@ -74,13 +99,14 @@ export async function loadStatus(p) {
 /** A linked repo's pull runs, and when each folder it pulls last changed. */
 export async function loadLinkStatus(d) {
   if (!d.links.pull.length) { d.runs = []; d.loaded = true; return d; }
-  const runs = await gh(`/repos/${d.full}/actions/workflows/${PULL_WORKFLOW}/runs?per_page=6`).catch(() => ({ workflow_runs: [] }));
+  // Not answered: the runs known before stay.
+  const runs = await gh(`/repos/${d.full}/actions/workflows/${PULL_WORKFLOW}/runs?per_page=6`).catch((err) => (err.status === 404 || !d.runs ? { workflow_runs: [] } : { workflow_runs: d.runs }));
   d.runs = runs.workflow_runs || [];
   const key = JSON.stringify([d.runs[0]?.id, d.runs[0]?.status, d.links.pull]);
   if (key !== d.updatesKey) {
     d.updatesKey = key;
-    d.updates = await Promise.all(d.links.pull.map((l) =>
-      gh(`/repos/${d.full}/commits?path=${encodeURIComponent(l.into)}&per_page=1`).then((c) => c[0] || null, () => null)));
+    d.updates = await Promise.all(d.links.pull.map((l, i) =>
+      gh(`/repos/${d.full}/commits?path=${encodeURIComponent(l.into)}&per_page=1`).then((c) => c[0] || null, () => d.updates?.[i] || null)));
   }
   d.loaded = true;
   return d;
@@ -142,9 +168,9 @@ export function model(p) {
   const pstatus = p.pages?.status ?? (p.lastDeploy ? "built" : null);
   m.live = p.pages?.missing ? "err" : m.deploy === "busy" ? "busy" : pstatus === "built" ? "ok" : pstatus === "errored" ? "err" : "idle";
   if (m.live === "ok" && p.liveUp === false) m.live = "err";
-  m.why = m.source === "err" ? "Couldn't reach Framer" : m.export === "err" ? "Export failed" : m.deploy === "err" ? "Deploy failed"
+  m.why = m.source === "err" ? `Couldn't reach ${sourceName(p)}` : m.export === "err" ? "Export failed" : m.deploy === "err" ? "Deploy failed"
     : p.pages?.missing ? "GitHub Pages is off" : m.live === "err" ? "Site is down" : null;
-  m.step = !m.running ? null : m.deploy === "busy" ? "Deploying" : m.export === "busy" ? "Exporting pages" : "Checking Framer";
+  m.step = !m.running ? null : m.deploy === "busy" ? "Deploying" : m.export === "busy" ? "Exporting pages" : `Checking ${sourceName(p)}`;
   const job = m.running ? [cur.deploy, cur.build, cur.check].find((j) => j && j.status === "in_progress") : null;
   m.since = job?.started_at || cur?.run.run_started_at || cur?.run.created_at || null;
   if (p.paused) m.state = ["", "Paused"];
@@ -167,10 +193,10 @@ export function activityItems(p, m) {
     if (it.running) {
       const jobs = [it.deploy, it.build, it.check].filter((j) => j && j.status !== "completed");
       const job = jobs.find((j) => j.status === "in_progress") || jobs[0];
-      add({ dot: "busy", title: it.changed ? "Shipping a new publish" : "Checking Framer", meta: `${why} · ${currentStep(job)}`, href: it.run.html_url });
+      add({ dot: "busy", title: it.changed ? "Shipping a new publish" : `Checking ${sourceName(p)}`, meta: `${why} · ${currentStep(job)}`, href: it.run.html_url });
       continue;
     }
-    if (it.s.check === "err") { add({ dot: "err", title: "Couldn't reach Framer", meta: `${dayFmt(when)} · live site kept`, href: it.run.html_url }); continue; }
+    if (it.s.check === "err") { add({ dot: "err", title: `Couldn't reach ${sourceName(p)}`, meta: `${dayFmt(when)} · live site kept`, href: it.run.html_url }); continue; }
     if (it.s.build === "err") { add({ dot: "err", title: "Export failed, live site kept", meta: dayFmt(when), href: it.run.html_url }); continue; }
     if (it.s.deploy === "err") { add({ dot: "err", title: "Deploy failed, live site kept", meta: dayFmt(when), href: it.run.html_url }); continue; }
     if (it.s.deploy === "ok") {

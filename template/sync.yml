@@ -25,21 +25,22 @@ on:
         type: boolean
         default: true
 
+# Each job asks for what it needs; the check only reads .site.json.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
+# No workflow-wide queue: GitHub keeps one waiting run per group and cancels the
+# one before it, so a waiting "Sync now" would be dropped by the next timed check,
+# which then finds nothing to do. Only the jobs that write (Export, Deploy) take
+# turns; a check that finds no change never joins their queue.
 
 jobs:
   check:
     name: Check for changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      changed: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force) || steps.seen.outputs.cache-hit != 'true' }}
+      changed: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force) || steps.last.outputs.same != 'true' }}
       fingerprint: ${{ steps.fp.outputs.fingerprint }}
       site_url: ${{ steps.fp.outputs.site_url }}
     steps:
@@ -50,29 +51,62 @@ jobs:
       - name: Fingerprint the published site
         id: fp
         run: |
-          url=$(jq -r '.source' .site.json)
+          # .site.json is data anyone with a merged change can set: one line, a web address, nothing else.
+          url=$(jq -r '.source // empty' .site.json | head -n 1)
           url=${url%/}
+          case "$url" in
+            http://*|https://*) ;;
+            *) echo "::error::.site.json has no website address in \"source\"."; exit 1 ;;
+          esac
           echo "site_url=$url" >> "$GITHUB_OUTPUT"
           # Every publish gives the site new hashed script and asset names, so
           # the set of URLs on the homepage plus the sitemap changes on publish.
-          html=$(curl -fsSL "$url/")
-          sitemap=$(curl -fsSL "$url/sitemap.xml" || true)
-          fp=$( { echo "$html" | grep -oE 'https://[^"'"'"' )<>]+' | sort -u; echo "$sitemap"; } | sha256sum | cut -c1-16)
+          html=$(curl -fsSL --connect-timeout 15 --max-time 60 "$url/")
+          sitemap=$(curl -fsSL --connect-timeout 15 --max-time 60 "$url/sitemap.xml" || true)
+          # A builder that keeps its file names from one publish to the next says when
+          # the site last changed in another way: Webflow stamps "Last Published" into
+          # every page, and WordPress knows the date of its newest edit.
+          stamp=$(echo "$html" | grep -oE '<!-- Last Published: [^>]*-->' | head -n 1 || true)
+          builder=$(jq -r '.builder // empty' .site.json | head -n 1)
+          if [ "$builder" = "wordpress" ] || echo "$html" | grep -qE '/wp-(content|includes)/'; then
+            for kind in posts pages; do
+              edited=$(curl -fsSL --connect-timeout 15 --max-time 60 "$url/wp-json/wp/v2/$kind?per_page=1&orderby=modified&_fields=modified_gmt" || true)
+              stamp="$stamp$edited"
+            done
+          fi
+          fp=$( { echo "$html" | grep -oE 'https://[^"'"'"' )<>]+' | sort -u; echo "$sitemap"; if [ -n "$stamp" ]; then echo "$stamp"; fi; } | sha256sum | cut -c1-16)
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
           echo "Site $url fingerprint: $fp"
       - name: Check whether this version is already published
         id: seen
+        # Every deploy saves the fingerprint it published under a key of its own,
+        # and this restores the newest. Only the version published last counts:
+        # going back to an earlier publish is a change too.
         uses: actions/cache/restore@v4
         with:
           path: .site-fingerprint
-          key: site-${{ steps.fp.outputs.fingerprint }}
-          lookup-only: true
+          key: site-last-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-last-
+      - name: Compare the fingerprint with the one published last
+        id: last
+        env:
+          FINGERPRINT: ${{ steps.fp.outputs.fingerprint }}
+        run: |
+          last=$(cat .site-fingerprint 2>/dev/null || true)
+          if [ -n "$FINGERPRINT" ] && [ "$FINGERPRINT" = "$last" ]; then echo "same=true" >> "$GITHUB_OUTPUT"; fi
+          echo "Published last: ${last:-nothing yet}"
 
   build:
     name: Export
     needs: check
     if: needs.check.outputs.changed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # One export at a time: each commits to main. A run with nothing to export is
+    # skipped, and its own group name keeps it out of this queue in any case.
+    concurrency:
+      group: ${{ needs.check.outputs.changed == 'true' && 'sync-export' || format('sync-idle-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -85,21 +119,41 @@ jobs:
       - uses: actions/checkout@v4
       - name: Where the site is hosted
         id: host
-        run: echo "host=$(jq -r '.host // "pages"' .site.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          host=$(jq -r '.host // "pages"' .site.json | head -n 1)
+          if [ "$host" != "vercel" ]; then host=pages; fi
+          echo "host=$host" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Export the site
+        # Values that come from .site.json reach the script as variables, never as part of it.
+        env:
+          SITE_HOST: ${{ steps.host.outputs.host }}
+          SOURCE_URL: ${{ needs.check.outputs.site_url }}
         run: |
           # On Vercel, a custom domain or a <user>.github.io repo the site is
           # served from the domain root; otherwise from /<repo>/.
-          repo="${{ github.event.repository.name }}"
-          domain=$(jq -r '.domain // empty' .site.json)
+          repo="${GITHUB_REPOSITORY#*/}"
+          owner=$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')
+          domain=$(jq -r '.domain // empty' .site.json | head -n 1)
           base="/$repo/"
-          if [ -n "$domain" ] || [ "${{ steps.host.outputs.host }}" = "vercel" ]; then base="/"; fi
+          if [ -n "$domain" ] || [ "$SITE_HOST" = "vercel" ]; then base="/"; fi
           case "$repo" in *.github.io) base="/" ;; esac
           echo "SITE_BASE=$base" >> "$GITHUB_ENV"
-          node tools/export.mjs "${{ needs.check.outputs.site_url }}" --base-path "$base" --out _site
+          # Where visitors will find it, when that is known: link previews and
+          # search engines need full addresses.
+          live=""
+          if [ "$SITE_HOST" = "vercel" ]; then live=$(jq -r '.domains[0] // .liveUrl // empty' .site.json | head -n 1)
+          elif [ -n "$domain" ]; then live="$domain"
+          else live="$owner.github.io"; fi
+          # A site with more pages than the exporter's limit sets "maxPages" in .site.json.
+          max=$(jq -r '.maxPages // empty' .site.json | head -n 1)
+          case "$max" in ''|*[!0-9]*) max="" ;; esac
+          # What the site was made with, when Bridge was told; otherwise the exporter works it out.
+          builder=$(jq -r '.builder // empty' .site.json | head -n 1)
+          case "$builder" in ''|*[!a-z]*) builder="" ;; esac
+          node tools/export.mjs "$SOURCE_URL" --base-path "$base" --out _site ${live:+--live-url "$live"} ${max:+--max-pages "$max"} ${builder:+--builder "$builder"}
       - name: Check the export before publishing
         run: |
           cat _site/export-report.json
@@ -110,12 +164,20 @@ jobs:
             // A file the published site itself answers 404 or 403 for is missing there too,
             // so it does not block. A timeout, a server error or "too many requests" means
             // this export is incomplete: the next run tries again.
-            const gone = (f) => /\(HTTP 4\d\d\)$/.test(f) && !/\(HTTP (408|425|429)\)$/.test(f);
+            // So is a page only a link leads to (a dead link on the site itself).
+            const gone = (f) => /\((?:linked page, )?HTTP 4\d\d\)$/.test(f) && !/HTTP (408|425|429)\)$/.test(f);
             const incomplete = r.failures.filter((f) => !f.includes("(page") && !gone(f));
+            const dead = r.failures.filter((f) => f.includes("(linked page"));
             if (!r.pages.includes("index.html")) throw new Error("homepage missing from export");
             if (pageFailures.length) throw new Error("pages failed: " + pageFailures.join(", "));
             if (incomplete.length) throw new Error(incomplete.length + " files failed to download: " + incomplete.slice(0, 10).join(", "));
+            // Pages past the limit are missing from the export while the rest still links to
+            // them. No later run fixes that by itself, so it stops here and says what to change.
+            if (r.overLimit?.length) throw new Error(`the site has more than ${r.maxPages} pages, so ${r.overLimit.length} were left out (${r.overLimit.slice(0, 5).join(", ")}). Set "maxPages" in .site.json to a higher number.`);
             console.log(`OK: ${r.pages.length} pages, ${r.files} files`);
+            // What will not work in a static copy of this site (forms, search, a shop).
+            for (const note of r.notes || []) console.log("::notice::" + note.replace(/[\r\n]+/g, " "));
+            if (dead.length) console.log(`::notice::${dead.length} ${dead.length === 1 ? "link on the site leads" : "links on the site lead"} to a page that is not there: ${dead.slice(0, 5).map((f) => f.split(" ")[0]).join(", ")}`);
           '
           # The builder's "Made in" badge is removed by the export; say so if one slipped through.
           left=$(grep -rlE -- '-badge-container' _site --include=*.html || true)
@@ -146,12 +208,16 @@ jobs:
           cp -r dist ../_site/react
       - name: Commit the exported files to site/, project/ and app/
         id: commit
+        env:
+          SITE_HOST: ${{ steps.host.outputs.host }}
+          OWNER: ${{ github.repository_owner }}
+          OWNER_ID: ${{ github.repository_owner_id }}
         # Keeps the full site (HTML, CSS, JS, images, CMS data) and, when
         # connected, the design project in this repo, one commit per publish. Turn off with "commitSite": false in
         # .site.json (not on Vercel, which deploys site/). Pushes made with the workflow token don't start
         # another run, so this can't loop.
         run: |
-          host="${{ steps.host.outputs.host }}"
+          host="$SITE_HOST"
           if [ "$host" != "vercel" ] && [ "$(jq -r '.commitSite // true' .site.json)" != "true" ]; then exit 0; fi
           rm -rf site && mkdir site
           # GitHub refuses files over 100 MB; those stay on Pages only (and are left out on Vercel).
@@ -168,19 +234,29 @@ jobs:
             rm -rf project && mv _project project && git add -A project
           fi
           if [ -f _app/src/App.jsx ]; then
-            rm -rf _app/node_modules _app/dist app && mv _app app && git add -A app
+            rm -rf _app/node_modules _app/dist
+            # app/ carries its own copy of the images, fonts and videos: the same size limit as site/.
+            big=$(find _app -type f -size +95M)
+            if [ -n "$big" ]; then echo "::warning::Too large to commit, left out of app/: $big"; find _app -type f -size +95M -delete; fi
+            rm -rf app && mv _app app && git add -A app
           fi
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           published=$(jq -r '.publish.published // empty' site/export-report.json)
           # On a free Vercel plan, Vercel deploys a private repository's commits
           # only when its owner wrote them, so on Vercel the owner is the author.
           name="github-actions[bot]"; email="41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "$host" = "vercel" ]; then name="${{ github.repository_owner }}"; email="${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"; fi
+          if [ "$host" = "vercel" ]; then name="$OWNER"; email="$OWNER_ID+$OWNER@users.noreply.github.com"; fi
           git -c user.name="$name" -c user.email="$email" commit -q -m "Update site${published:+ (published $published)}"
           for i in 1 2 3; do
             if git pull -q --rebase origin main && git push -q origin HEAD:main; then echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"; exit 0; fi
             sleep 3
           done
+          if [ "$host" = "vercel" ]; then
+            # Vercel deploys what is on main, so without this push nothing ships. Failing
+            # here keeps this version from being remembered as published: the next check exports it again.
+            echo "::error::Couldn't push site/ to main, so Vercel has nothing new to deploy. The next sync tries again."
+            exit 1
+          fi
           echo "::warning::Couldn't push site/ to main; the site is still deployed"
       - uses: actions/upload-pages-artifact@v3
         if: steps.host.outputs.host != 'vercel'
@@ -191,6 +267,11 @@ jobs:
     name: Deploy
     needs: [check, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One deploy at a time, in the order the exports were made.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       statuses: read
       pages: write
@@ -228,8 +309,12 @@ jobs:
           done
           echo "::warning::Vercel is still deploying this version; it will be live shortly."
       - name: Remember this version as published
-        run: echo "${{ needs.check.outputs.fingerprint }}" > .site-fingerprint
+        # This job only runs when the export job succeeded: on Vercel that means the
+        # export is on main (or main already held exactly this export).
+        env:
+          FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+        run: echo "$FINGERPRINT" > .site-fingerprint
       - uses: actions/cache/save@v4
         with:
           path: .site-fingerprint
-          key: site-${{ needs.check.outputs.fingerprint }}
+          key: site-last-${{ github.run_id }}-${{ github.run_attempt }}

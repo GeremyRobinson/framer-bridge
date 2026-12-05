@@ -10,6 +10,7 @@
 import { S, changed } from "./bridge.js";
 import { gh, b64decode } from "./github.js";
 import { store } from "./store.js";
+import { webUrl } from "./format.js";
 
 export const SUPA_TOKEN_KEY = "framer-bridge:supabase-token";
 const PROD = "https://framer-bridge-khaki.vercel.app";
@@ -50,7 +51,7 @@ async function deployState(full, d) {
   if (settled.has(d.id)) return settled.get(d.id);
   const ss = await gh(`/repos/${full}/deployments/${d.id}/statuses?per_page=1`).catch(() => []);
   const s = ss[0];
-  const st = { state: s?.state || "pending", url: s?.environment_url || s?.target_url || "", at: s?.created_at || d.created_at };
+  const st = { state: s?.state || "pending", url: webUrl(s?.environment_url || s?.target_url), at: s?.created_at || d.created_at };
   if (["success", "failure", "error", "inactive"].includes(st.state)) settled.set(d.id, st);
   return st;
 }
@@ -64,25 +65,32 @@ export async function loadRepo(full) {
   const info = S.repoInfo.get(full) || { full };
   S.repoInfo.set(full, info);
   try {
+    // An empty repository answers 404 or 409, which is an answer. Anything else GitHub
+    // didn't answer leaves what was known as it was: an empty answer here would take the
+    // repository's hosting and address blocks off the canvas.
+    const empty = (err) => (err.status === 404 || err.status === 409 ? [] : null);
     const [repo, root, commits] = await Promise.all([
       gh(`/repos/${full}`),
-      gh(`/repos/${full}/contents/`).catch(() => []),
-      gh(`/repos/${full}/commits?per_page=1`).catch(() => []),
+      gh(`/repos/${full}/contents/`).catch(empty),
+      gh(`/repos/${full}/commits?per_page=1`).catch(empty),
     ]);
-    const names = new Set((root || []).map((f) => f.name));
-    let pkg = null;
-    if (names.has("package.json")) pkg = await gh(`/repos/${full}/contents/package.json`).then((f) => JSON.parse(b64decode(f.content)), () => null);
-    const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
-    Object.assign(info, {
-      pushedAt: repo.pushed_at, private: repo.private, homepage: repo.homepage || "", branch: repo.default_branch,
-      sha: commits[0]?.sha?.slice(0, 7) || "", message: commits[0]?.commit?.message?.split("\n")[0] || "",
-      version: pkg?.version && pkg.version !== "0.0.0" ? pkg.version : "",
-      supabase: names.has("supabase") || Object.keys(deps).some((k) => k.startsWith("@supabase/")),
-    });
+    Object.assign(info, { pushedAt: repo.pushed_at, private: repo.private, homepage: webUrl(repo.homepage), branch: repo.default_branch });
+    if (commits) Object.assign(info, { sha: commits[0]?.sha?.slice(0, 7) || "", message: commits[0]?.commit?.message?.split("\n")[0] || "" });
+    if (root) {
+      const names = new Set(root.map((f) => f.name));
+      const pkg = names.has("package.json") ? await gh(`/repos/${full}/contents/package.json`).then((f) => JSON.parse(b64decode(f.content)), (err) => (err.status === 404 ? null : undefined)) : null;
+      if (pkg !== undefined) {
+        const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+        Object.assign(info, {
+          version: pkg?.version && pkg.version !== "0.0.0" ? pkg.version : "",
+          supabase: names.has("supabase") || Object.keys(deps).some((k) => k.startsWith("@supabase/")),
+        });
+      }
+    }
     // Production deploys: Vercel records them as "Production", GitHub Pages as "github-pages".
     const [vercel, pages] = await Promise.all([
-      gh(`/repos/${full}/deployments?environment=Production&per_page=30`).catch(() => []),
-      gh(`/repos/${full}/deployments?environment=github-pages&per_page=30`).catch(() => []),
+      gh(`/repos/${full}/deployments?environment=Production&per_page=30`),
+      gh(`/repos/${full}/deployments?environment=github-pages&per_page=30`),
     ]);
     const list = vercel.length ? vercel : pages;
     info.host = vercel.length ? "vercel" : pages.length ? "pages" : null;
@@ -93,7 +101,9 @@ export async function loadRepo(full) {
     const lastOk = info.deploys.find((d) => d.state === "success");
     info.liveUrl = info.homepage || lastOk?.url || "";
     info.err = null;
+    info.known = true;
   } catch (err) {
+    // What the last good read found stays; known says there was one.
     info.err = err.message;
   }
   info.loaded = true;
@@ -111,7 +121,9 @@ export async function loadSupabase(ref, { usage = false } = {}) {
   const s = S.supa.get(ref) || {};
   S.supa.set(ref, s);
   try {
-    const [health, u] = await Promise.all([supa("health", ref), usage || !s.usage ? supa("usage", ref).catch((e) => (s.usage ? s.usage : Promise.reject(e))) : s.usage]);
+    // What it's used for is asked of its database, which a paused or struggling project
+    // can't answer. That must not hide the health answer, which says why.
+    const [health, u] = await Promise.all([supa("health", ref), usage || !s.usage ? supa("usage", ref).catch((e) => (e.status === 401 ? Promise.reject(e) : s.usage || null)) : s.usage]);
     const was = supaState(s)[1];
     s.health = health;
     s.usage = u;
@@ -122,7 +134,8 @@ export async function loadSupabase(ref, { usage = false } = {}) {
     s.errStatus = err.status;
     // Bridge's server answered but Supabase didn't: count it as not answering.
     const was = supaState(s)[1];
-    if (err.status && err.status !== 401) s.health = { ...(s.health || {}), status: "UNREACHABLE", services: [] };
+    // (Supabase refusing or not knowing the project is "couldn't check", not an outage.)
+    if (err.status >= 500) s.health = { ...(s.health || {}), status: "UNREACHABLE", services: [] };
     noteChange(ref, was, s);
   }
   s.checkedAt = new Date().toISOString();

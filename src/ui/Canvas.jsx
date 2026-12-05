@@ -55,16 +55,30 @@ function Toolbar({ mode, setMode, zoom, onZoom, onFit }) {
 /** Menu: a card's ••• menu: Details, then what you can do with it. */
 function Menu({ at, b, g, nav, onClose }) {
   const acts = plan(b, g, nav).actions.filter((a) => !a.disabled);
+  const box = useRef(null);
   useEffect(() => {
     const away = (e) => { if (!e.target.closest(".menu")) onClose(); };
-    const key = (e) => e.key === "Escape" && onClose();
+    // Opened from the keyboard, it's worked from the keyboard: the arrows move through
+    // it, and Escape (or Tab) hands the focus back to the card's ••• button.
+    const back = () => { onClose(); if (at.keys) document.querySelector(`.card[data-b="${CSS.escape(b.id)}"] .more`)?.focus(); };
+    const key = (e) => {
+      if (e.key === "Escape" || e.key === "Tab") { if (e.key === "Escape") e.stopPropagation(); return back(); }
+      const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation();
+      const items = [...box.current.children], i = items.indexOf(document.activeElement);
+      items[(i + d + items.length) % items.length].focus();
+    };
     setTimeout(() => addEventListener("pointerdown", away), 0);
-    addEventListener("keydown", key);
-    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key); };
+    addEventListener("keydown", key, true);
+    if (at.keys) box.current.firstElementChild?.focus();
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", key, true); };
   }, []);
   const go = (f) => () => { onClose(); f(); };
+  // Kept inside the window: near its foot the menu opens upwards instead of off it.
+  const tall = 8 + 32 * (acts.length + 1);
   return (
-    <div className="menu" role="menu" style={{ left: Math.max(8, Math.min(at.x - 200, innerWidth - 228)), top: at.y + 6 }}>
+    <div className="menu" role="menu" ref={box} style={{ left: Math.max(8, Math.min(at.x - 200, innerWidth - 228)), top: Math.max(8, Math.min(at.y + 6, innerHeight - tall - 8)), maxHeight: innerHeight - 16 }}>
       <button type="button" role="menuitem" onClick={go(() => nav.block(b.id))}>Details<Ic>{I.panel}</Ic></button>
       {acts.map((a) => a.href
         ? <a key={a.key} role="menuitem" href={a.href} target="_blank" rel="noopener noreferrer" onClick={onClose}>{a.label}<Ic>{a.icon || I.out}</Ic></a>
@@ -130,7 +144,8 @@ export function Canvas({ g, ui, nav, out }) {
   const all = [...g.blocks.values()];
   const bounds = useMemo(() => {
     const ps = Object.entries(pos).map(([id, p]) => { const [w, h] = sizeOf(g.blocks.get(id)); return { l: p.x, t: p.y - 34, r: p.x + w, b: p.y + h }; });
-    return { w: Math.max(400, ...ps.map((p) => p.r)) + PAD, h: Math.max(300, ...ps.map((p) => p.b)) + PAD };
+    // x and y: how far left of and above the origin the blocks reach (0 when none do).
+    return { w: Math.max(400, ...ps.map((p) => p.r)) + PAD, h: Math.max(300, ...ps.map((p) => p.b)) + PAD, x: Math.min(0, ...ps.map((p) => p.l - PAD)), y: Math.min(0, ...ps.map((p) => p.t - PAD)) };
   }, [pos, g]);
   const tags = frames(g.blocks, g.links, drag ? { ...pos, [drag.id]: drag } : pos);
 
@@ -151,15 +166,18 @@ export function Canvas({ g, ui, nav, out }) {
   const fit = useCallback(() => {
     const el = screen.current; if (!el) return;
     const W = el.clientWidth - panelW(), H = el.clientHeight - TOP - FOOT;
-    const k = Math.max(0.3, Math.min(1, (W - 64) / bounds.w, (H - 16) / bounds.h));
-    setView({ k, x: (W - bounds.w * k) / 2, y: TOP + Math.max(8, (H - bounds.h * k) / 2) });
+    // Everything means everything: blocks left of or above the origin count too.
+    const w = bounds.w - bounds.x, h = bounds.h - bounds.y;
+    const k = Math.max(0.3, Math.min(1, (W - 64) / w, (H - 16) / h));
+    setView({ k, x: (W - w * k) / 2 - bounds.x * k, y: TOP + Math.max(8, (H - h * k) / 2) - bounds.y * k });
   }, [bounds, ui.sel]);
   /** Where it starts: as wide as the window allows, from the top; scroll for the rest. */
   const home = useCallback(() => {
     const el = screen.current; if (!el) return;
     const W = el.clientWidth - panelW(), H = el.clientHeight - TOP - FOOT;
-    const k = Math.max(0.5, Math.min(1, (W - 64) / bounds.w));
-    setView({ k, x: Math.max(32, (W - bounds.w * k) / 2), y: TOP + 8 + Math.max(0, (H - bounds.h * k) / 2) });
+    const w = bounds.w - bounds.x, h = bounds.h - bounds.y;
+    const k = Math.max(0.5, Math.min(1, (W - 64) / w));
+    setView({ k, x: Math.max(32, (W - w * k) / 2) - bounds.x * k, y: TOP + 8 + Math.max(0, (H - h * k) / 2) - bounds.y * k });
   }, [bounds, ui.sel]);
   useLayoutEffect(() => { if (!touched.current) home(); }, [home, all.length, dimsV]);
 
@@ -258,6 +276,8 @@ export function Canvas({ g, ui, nav, out }) {
   // ---------------------------------------------------------------- pointer
   const toMap = (e) => { const r = map.current.getBoundingClientRect(), k = viewRef.current.k; return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }; };
   const press = useRef(null);
+  /** When a tie last took a press for itself (held, slid or cut). */
+  const onCable = useRef(-1e9);
   const pan = (e) => ({ type: "pan", sx: e.clientX, sy: e.clientY, v: viewRef.current, moved: false, track: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }] });
   const hand = () => mode === "hand" || screen.current.classList.contains("space");
   const nameOf = (id) => g.blocks.get(id)?.name || "the block";
@@ -315,7 +335,7 @@ export function Canvas({ g, ui, nav, out }) {
     }
     if (card) return;
     // Empty space: a drag pans, unless the cables took it to tie them (they mark it handled).
-    if (e.nativeEvent.defaultPrevented) { press.current = { type: "tap", sx: e.clientX, sy: e.clientY }; return; }
+    if (e.nativeEvent.defaultPrevented) { press.current = { type: "tap", sx: e.clientX, sy: e.clientY }; if (e.nativeEvent.onTie) onCable.current = e.timeStamp; return; }
     press.current = pan(e);
     el.setPointerCapture(e.pointerId);
   };
@@ -412,6 +432,8 @@ export function Canvas({ g, ui, nav, out }) {
   };
   const onDoubleClick = (e) => {
     if (e.target.closest(".card, .island, .toolbar, .menu, .tag, .tl-dock")) return;
+    // The second press of this double-click was on a tie (it cut it): not a new block.
+    if (e.timeStamp - onCable.current < 600) return;
     const p = toMap(e);
     nav.newAt(p.x - UNIT / 2, p.y - 20, null);
   };
@@ -419,6 +441,12 @@ export function Canvas({ g, ui, nav, out }) {
   const onKeyDown = (e) => {
     const c = e.target.closest?.(".card[data-b]"); if (!c || c.classList.contains("empty")) return;
     const id = c.dataset.b;
+    // On its ••• button, Enter or Space opens the menu, as a press does.
+    const more = e.target.closest(".more");
+    if (more) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const r = more.getBoundingClientRect(); setMenu((m) => (m?.id === id ? null : { id, at: { x: r.right, y: r.bottom, keys: true } })); }
+      return;
+    }
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); nav.block(id); return; }
     const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key];
     if (d && pos[id]) { e.preventDefault(); e.stopPropagation(); moveDone(id, saved[id], { x: pos[id].x + d[0], y: pos[id].y + d[1] }); }
@@ -478,7 +506,7 @@ export function Stack({ g, ui, nav, out }) {
                 return (
                   <div key={b.id} style={{ display: "contents" }}>
                     {i > 0 && <i className={`vc${link ? ` k-${cableKind(src)}` : " none"}${link && (link.st === "" || link.st === "err") ? " idle" : ""}`} />}
-                    <div onClick={() => nav.block(b.id)}><BlockCard b={b} sel={ui.sel === b.id} ports={false} /></div>
+                    <div onClick={() => nav.block(b.id)} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest(".card[data-b]")) { e.preventDefault(); nav.block(b.id); } }}><BlockCard b={b} sel={ui.sel === b.id} ports={false} /></div>
                   </div>
                 );
               })}

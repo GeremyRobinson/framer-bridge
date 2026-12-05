@@ -117,6 +117,8 @@ export async function GET(request) {
     if (op === "storage") return reply(request, (await sql(token, ref, STORAGE)) || []);
     return reply(request, { message: "Unknown request." }, 400);
   } catch (err) {
-    return reply(request, { message: err.status === 401 ? "Supabase didn't accept that token." : err.message }, err.status === 401 ? 401 : 502);
+    // Supabase refusing the token, or the project, is passed on as it is: only Supabase
+    // itself failing is reported as an outage (502).
+    return reply(request, { message: err.status === 401 ? "Supabase didn't accept that token." : err.message }, [401, 403, 404].includes(err.status) ? err.status : 502);
   }
 }

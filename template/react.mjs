@@ -69,8 +69,19 @@ const componentName = (route) => {
   if (route === "/") return "Home";
   if (route === "/404") return "NotFound";
   const name = route.split("/").filter(Boolean).map((p) => p.replace(/[^A-Za-z0-9]+/g, " ").replace(/(^|\s)(\w)/g, (_, __, c) => c.toUpperCase()).replace(/\s/g, "")).join("");
-  return /^\d/.test(name) ? "Page" + name : name;
+  return !name || /^\d/.test(name) ? "Page" + name : name;
 };
+
+// Names src/App.jsx uses itself, then every page's as it is given out. Compared
+// without case, since each page is also a file name.
+const taken = new Set(["app", "suspense", "base", "routes"]);
+/** A component name nothing else has: /app becomes AppPage, /home beside / becomes HomePage. */
+function uniqueName(name, imports) {
+  let n = name;
+  for (let i = 1; taken.has(n.toLowerCase()) || imports.has(n); i++) n = name + "Page" + (i > 1 ? i : "");
+  taken.add(n.toLowerCase());
+  return n;
+}
 
 // ------------------------------------------------------------ HTML -> JSX
 
@@ -87,6 +98,13 @@ const ATTR = {
   "xmlns:xlink": "xmlnsXlink", srcdoc: "srcDoc", formaction: "formAction", usemap: "useMap", itemprop: "itemProp",
 };
 const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+// An attribute's value as JSX. A JSX string takes no backslash escapes and reads
+// &…; as an entity, so a value with a quote, a backslash, a line break or an
+// entity in it goes in as an expression: alt={"The \"old\" mill"}.
+const attrValue = (value) => {
+  const s = JSON.stringify(value);
+  return s === `"${value}"` && !/&#?\w+;/.test(value) ? s : `{${s}}`;
+};
 
 function styleObject(css) {
   const out = [];
@@ -126,7 +144,7 @@ function attrs(node) {
     if (svg && !ATTR[name] && !/^(data|aria)-/.test(name)) key = camel(name);
     if (BOOLEAN.has(name) && (value === "" || value === name)) { parts.push(key); continue; }
     if (name === "href" && node.tagName === "a") value = pageLink(value);
-    parts.push(`${key}=${JSON.stringify(value)}`);
+    parts.push(`${key}=${attrValue(value)}`);
   }
   return parts.length ? " " + parts.join(" ") : "";
 }
@@ -402,7 +420,7 @@ function islandFor(node) {
     page.uses.set(id, { file: custom, isDefault: true, custom: true });
     const rootClass = root?.attrs.find((a) => a.name === "class")?.value;
     const rootStyle = root?.attrs.find((a) => a.name === "style")?.value;
-    return `<${id}${rootClass ? ` className=${JSON.stringify(rootClass)}` : ""}${rootStyle ? ` style=${styleObject(rootStyle)}` : ""} />`;
+    return `<${id}${rootClass ? ` className=${attrValue(rootClass)}` : ""}${rootStyle ? ` style=${styleObject(rootStyle)}` : ""} />`;
   }
   const island = cls.map((c) => ISLANDS.get(c)).find(Boolean);
   if (!island) return null;
@@ -448,10 +466,10 @@ for (const file of [...report.pages, ...(existsSync(path.join(SITE, "404.html"))
   globalCss ??= shared.join("\n");
   const meta = (name) => find(head, (n) => n.tagName === "meta" && n.attrs.some((a) => (a.name === "name" || a.name === "property") && a.value === name))?.attrs.find((a) => a.name === "content")?.value;
   const title = find(head, (n) => n.tagName === "title")?.childNodes[0]?.value?.trim() || "";
-  const name = componentName(route === "/404/" ? "/404" : route.replace(/\/$/, "") || "/");
-  if (routes.some((r) => r.name === name)) continue;
   page = { slug: route.split("/").filter(Boolean).pop() || "", uses: new Map() };
   const body = main.childNodes.map((c) => jsx(c, 3)).filter(Boolean).join("\n");
+  // Named after the body is built: the name must also differ from the components the page imports.
+  const name = uniqueName(componentName(route === "/404/" ? "/404" : route.replace(/\/$/, "") || "/"), page.uses);
   routes.push({ route: route === "/404/" ? "*" : route, name, title, description: meta("description") || "", css: styles.join("\n"), body, uses: page.uses });
 }
 
@@ -508,12 +526,29 @@ const files = {
     dependencies: { react: "^19.0.0", "react-dom": "^19.0.0" },
     devDependencies: { vite: "^6.0.0", "@vitejs/plugin-react": "^4.3.0" },
   }, null, 2) + "\n",
-  "vite.config.js": `import { defineConfig } from "vite";
+  "vite.config.js": `import { cpSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+
+// Every page's address gets its own copy of index.html in the build, so opening
+// or refreshing a page works on a static host. Without it the host answers with
+// its own not-found page, which below a site's root is that site's, not this app's.
+const PAGES = ${JSON.stringify(routes.map((r) => r.route).filter((r) => r !== "*" && r !== "/" && !r.split("/").includes("..")))};
+const pageAddresses = {
+  name: "page-addresses",
+  apply: "build",
+  closeBundle() {
+    for (const page of PAGES) {
+      mkdirSync(path.join("dist", page), { recursive: true });
+      cpSync("dist/index.html", path.join("dist", page, "index.html"));
+    }
+  },
+};
 
 export default defineConfig({
   base: ${JSON.stringify(BASE)},
-  plugins: [react()],
+  plugins: [react(), pageAddresses],
 });
 `,
   "index.html": `<!doctype html>
@@ -545,7 +580,7 @@ const BASE = import.meta.env.BASE_URL;
 const ROUTES = {
 ${routes.filter((r) => r.route !== "*").map((r) => `  ${JSON.stringify(r.route)}: { page: ${r.name}, title: ${JSON.stringify(r.title)}, description: ${JSON.stringify(r.description)} },`).join("\n")}
 };
-const NOT_FOUND = ${routes.find((r) => r.route === "*") ? `{ page: NotFound, title: ${JSON.stringify(routes.find((r) => r.route === "*").title)}, description: "" }` : "null"};
+const NOT_FOUND = ${routes.find((r) => r.route === "*") ? `{ page: ${routes.find((r) => r.route === "*").name}, title: ${JSON.stringify(routes.find((r) => r.route === "*").title)}, description: "" }` : "null"};
 
 /** The route for the current address, e.g. "/shop/kyo/". */
 function current() {
@@ -654,17 +689,25 @@ for (const [name, data] of Object.entries(files)) {
 }
 
 // Images, fonts and other media; the builder's scripts and data files stay behind.
+// So does any file near GitHub's 100 MB limit: one of those in app/ would make
+// GitHub refuse every later commit. As a preview beside the exported site, the
+// pages load it from there anyway.
+const MAX_ASSET_BYTES = 95 * 1024 * 1024;
+const tooLarge = [];
 async function copyAssets(from, to) {
   for (const f of await readdir(from)) {
     const src = path.join(from, f), dest = path.join(to, f);
-    if ((await stat(src)).isDirectory()) await copyAssets(src, dest);
+    const info = await stat(src);
+    if (info.isDirectory()) await copyAssets(src, dest);
     else if (!/\.(m?js|json|map)$|cms$/i.test(f)) {
+      if (info.size > MAX_ASSET_BYTES) { tooLarge.push(path.relative(SITE, src)); continue; }
       await mkdir(to, { recursive: true });
       await cp(src, dest);
     }
   }
 }
 if (existsSync(path.join(SITE, "assets"))) await copyAssets(path.join(SITE, "assets"), path.join(OUT, "public", "assets"));
+if (tooLarge.length) console.error(`Too large to keep in the React project, left out of public/assets: ${tooLarge.join(", ")}`);
 
 const live = new Set(routes.flatMap((r) => [...r.uses.keys()]));
 console.error(`React project with ${routes.length} pages written to ${OUT} (base ${BASE})${live.size ? `, live components: ${[...live].join(", ")}` : ""}`);

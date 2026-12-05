@@ -13,7 +13,8 @@ import { checkDomain, removeDomain, siteDomains, hasVercelToken, setVercelToken,
 import { loadRepo, loadSupabase, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE, repoCode, repoRuns, rerun, repoPeople, invite, cancelInvite, peopleError, isUsername, supaTables, supaJobs, supaFunctions, supaStorage, supaChanges } from "../lib/systems.js";
 import { want, peek, again, drop } from "../lib/cache.js";
 import { KINDS, domainChecks, defaultSize, SIZE_WORDS } from "../lib/graph.js";
-import { ago, clock, dur, secs, host, nextCheck, normalizeFramerUrl, dayFmt, short, proposalBranch } from "../lib/format.js";
+import { ago, clock, dur, secs, host, nextCheck, normalizeSiteUrl, dayFmt, short, proposalBranch } from "../lib/format.js";
+import { BUILDERS, isSite, builderOfProject, sourceName } from "../lib/builders.js";
 import { store } from "../lib/store.js";
 import { Dot, Btn, Actions, Link, Inline, Props, PropText, PropValue, PropSelect, PropSeg, Note, Err, Stat, Group, Rows, Figures, Chart, Sw, useNow } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
@@ -81,7 +82,7 @@ function CanvasSection({ b, g, nav }) {
   }).filter(Boolean);
   const wires = S.wires.filter((w) => w.from === b.id || w.to === b.id);
   const d = b.type === "supabase" && S.data.find((x) => x.ref === b.ref);
-  const [rm, back] = b.type === "framer" && b.loose ? [() => removeSite(b.url), () => addSite(b.url)]
+  const [rm, back] = isSite(b.type) && b.loose ? [() => removeSite(b.url), () => addSite(b.url, b.type)]
     : b.type === "repo" && b.loose ? [() => removeRepoSource(b.full), () => addRepoSource(b.full)]
     : d ? [() => removeData(b.ref), () => { addData(d); setImpact(d.ref, d.impact || ""); loadSupabase(d.ref, { usage: true }); }]
     : b.type === "claude" && !b.acc.repos.length ? [() => removeAccount(b.acc.id), () => restoreAccount(b.acc)] : [];
@@ -99,7 +100,7 @@ function CanvasSection({ b, g, nav }) {
         <Rows items={rows} empty="Nothing yet. Drag its port to another block to connect them." />
       </Group>
       {b.type === "claude" && b.acc.repos.length > 0 && <Note>To remove it, take it out of its repositories first.</Note>}
-      {remove && <Actions><Btn quiet onClick={() => { remove(); nav.close(); }}>Remove block</Btn></Actions>}
+      {remove && <Actions><Btn quiet onClick={() => { remove(); nav.closeAll(); }}>Remove block</Btn></Actions>}
     </>
   );
 }
@@ -118,7 +119,10 @@ function SyncSection({ b, nav }) {
   useNow();
   const p = S.projects.get(b.project);
   const [pausing, setPausing] = useState(false);
+  const [starting, setStarting] = useState(false);
   const m = model(p), run = p.runs?.[0], cur = m.cur, url = liveUrl(p);
+  // One press, one run: the buttons wait until the run they started shows up.
+  const start = async (force) => { if (starting) return; setStarting(true); await sync([p.full], force); setStarting(false); };
   const togglePause = async () => {
     setPausing(true);
     try { await setPaused(p, !p.paused); say(p.paused ? "Auto-sync is back on" : "Auto-sync paused"); await refreshProject(p.full); } catch (e) { say(friendly(e), "err"); }
@@ -127,7 +131,7 @@ function SyncSection({ b, nav }) {
   const exportJob = m.branch === "yes" ? cur?.build : m.lastExport?.build;
   const deployJob = m.branch === "yes" ? cur?.deploy : m.lastShip?.deploy;
   const steps = [
-    { key: "check", st: STEP[m.source], title: "Check", note: [m.source === "busy" ? "Looking for a new publish" : m.source === "err" ? "Couldn't reach the Framer site" : p.paused ? "Auto-sync paused" : m.branch === "yes" ? "Found a new publish" : m.branch === "no" ? "No change since the last export" : "Waiting for the first check", jobWhen(cur?.check)].filter(Boolean).join(" · ") },
+    { key: "check", st: STEP[m.source], title: "Check", note: [m.source === "busy" ? "Looking for a new publish" : m.source === "err" ? `Couldn't reach the ${sourceName(p)} site` : p.paused ? "Auto-sync paused" : m.branch === "yes" ? "Found a new publish" : m.branch === "no" ? "No change since the last export" : "Waiting for the first check", jobWhen(cur?.check)].filter(Boolean).join(" · ") },
     { key: "export", st: STEP[m.export], title: "Export", note: [m.export === "busy" ? `Exporting · ${since(m.since)}` : m.export === "err" ? "Failed. The live site is unchanged." : p.report ? `${n_(p.report.pages.length, "page")} · ${p.report.files} files` : "Not yet", m.export !== "busy" && jobWhen(exportJob)].filter(Boolean).join(" · ") },
     { key: "deploy", st: STEP[m.deploy], title: "Deploy", note: [m.deploy === "busy" ? "Deploying" : m.deploy === "err" ? "Failed. The live site is unchanged." : p.lastDeploy ? `To ${onVercel(p) ? "Vercel" : "GitHub Pages"} · ${ago(p.lastDeploy)}` : onVercel(p) && !p.vercelLinked ? "Waiting for the repository to be linked to Vercel" : "Not yet", m.deploy !== "busy" && took(deployJob) && `took ${took(deployJob)}`].filter(Boolean).join(" · ") },
     { key: "live", st: STEP[m.live], title: "Live", href: url, note: [m.live === "ok" ? host(url) : m.live === "err" ? (p.pages?.missing ? "GitHub Pages is off" : "Not answering") : "Not yet", p.liveCheckedAt && `checked ${ago(p.liveCheckedAt)}`].filter(Boolean).join(" · "), end: <Inline onClick={() => copyText(url)}>Copy address</Inline> },
@@ -145,10 +149,10 @@ function SyncSection({ b, nav }) {
         <Rows items={steps} />
       </Group>
       <Actions>
-        <Btn primary onClick={() => sync([p.full])}>{m.why ? "Try again" : "Sync now"}</Btn>
+        <Btn primary onClick={() => start(true)} disabled={starting}>{m.why ? "Try again" : "Sync now"}</Btn>
         <Btn onClick={() => nav.timeline(p.full)}>Timeline</Btn>
         {m.why && run && <Link href={run.html_url}>Run log</Link>}
-        <Btn onClick={() => sync([p.full], false)}>Check now</Btn>
+        <Btn onClick={() => start(false)} disabled={starting}>Check now</Btn>
         <Btn quiet onClick={togglePause} disabled={pausing}>{p.paused ? "Resume auto-sync" : "Pause"}</Btn>
       </Actions>
     </>
@@ -156,9 +160,9 @@ function SyncSection({ b, nav }) {
 }
 
 /** One sync run, in a few words. */
-function runWords(it) {
+function runWords(it, p) {
   if (it.running) return ["busy", it.changed ? "Shipping a new publish" : "Checking"];
-  if (it.s.check === "err") return ["err", "Couldn't reach Framer"];
+  if (it.s.check === "err") return ["err", `Couldn't reach ${sourceName(p)}`];
   if (it.s.build === "err") return ["err", "Export failed"];
   if (it.s.deploy === "err") return ["err", "Deploy failed"];
   if (it.s.deploy === "ok") return ["ok", "Shipped a new publish"];
@@ -177,7 +181,7 @@ function HistorySection({ b }) {
     setBusy(null);
   };
   const items = m.infos.map((it) => {
-    const [st, words] = runWords(it);
+    const [st, words] = runWords(it, p);
     const at = it.run.run_started_at || it.run.created_at;
     const t = !it.running && secs(at, it.run.updated_at);
     return {
@@ -199,7 +203,7 @@ function HistorySection({ b }) {
 }
 function historyDoor(p) {
   const it = model(p).infos[0];
-  const [st, words] = it ? runWords(it) : ["", "No syncs yet"];
+  const [st, words] = it ? runWords(it, p) : ["", "No syncs yet"];
   return { value: it ? agoShort(it.run.run_started_at || it.run.created_at) : "None", label: words.replace(" a new publish", ""), dot: st || undefined };
 }
 
@@ -234,6 +238,8 @@ function SettingsSection({ b }) {
   const [framerUrl, setFramerUrl] = useState(p.config.framerUrl);
   const [hostSel, setHost] = useState(onVercel(p) ? "vercel" : "pages");
   const [vercelUrl, setVercelUrl] = useState(p.config.liveUrl || "");
+  const [maxPages, setMaxPages] = useState(p.config.maxPages ? String(p.config.maxPages) : "");
+  const builder = builderOfProject(p);
   const [project, setProject_] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [err, setErr] = useState("");
@@ -242,9 +248,10 @@ function SettingsSection({ b }) {
   const secrets = sec.value || (sec.err ? new Set() : null);
   const saved = secrets && secrets.has(SECRET.project) && secrets.has(SECRET.key);
   const save = async () => {
+    if (saving) return;
     setSaving(true); setErr("");
     try {
-      const { config, next } = await saveSettings(p, { framerUrl: normalizeFramerUrl(framerUrl), host: hostSel, vercelUrl, project: project.trim(), apiKey: apiKey.trim(), secrets: secrets || new Set() });
+      const { config, next } = await saveSettings(p, { framerUrl: normalizeSiteUrl(framerUrl, builder), host: hostSel, vercelUrl, maxPages, project: project.trim(), apiKey: apiKey.trim(), secrets: secrets || new Set() });
       setProject(p.full, config);
       setProject_(""); setApiKey("");
       drop(key("secrets", p.full));
@@ -255,16 +262,20 @@ function SettingsSection({ b }) {
   return (
     <>
       <Props label="The site">
-        <PropText k="Framer site" value={framerUrl} onChange={setFramerUrl} name="framer-url" />
+        <PropText k={BUILDERS[builder].kind} value={framerUrl} onChange={setFramerUrl} name="framer-url" />
         <PropSelect k="Hosting" value={hostSel} onChange={setHost} name="host" options={[["pages", "GitHub Pages"], ["vercel", "Vercel"]]} />
         {hostSel === "vercel" && <PropText k="Address on Vercel" value={vercelUrl} onChange={setVercelUrl} placeholder="If Bridge can't find it" name="vercel-url" />}
+        <PropText k="Page limit" value={maxPages} onChange={setMaxPages} placeholder="500" name="max-pages" />
       </Props>
       <Note>{hostSel === "vercel" ? "Vercel hosts private repositories too. It deploys the site folder after every sync, once the repository is linked." : "Free for public repositories. Domains are in this repository's Domains."}</Note>
+      <Note>An export that finds more pages than the limit is stopped rather than published with pages missing: raise the limit here if a sync fails for that.</Note>
+      {builder === "framer" && <>
       <Props label="Design project" end={<Stat st={saved ? "ok" : secrets ? "idle" : "busy"}>{secrets ? (saved ? "Saved" : "Not added") : "Checking…"}</Stat>}>
         <PropText k="Project link" value={project} onChange={setProject_} placeholder="framer.com/projects/…" name="project" />
         <PropText k="API key" type="password" value={apiKey} onChange={setApiKey} placeholder={saved ? "Paste to replace" : "Paste to add"} name="api-key" />
       </Props>
       <Note>Adds the whole Framer project to the repository on every sync. In Framer, open the project, then Settings, API Keys. Both are stored encrypted in the repository; Bridge can't read them back. Saving exports the site again.</Note>
+      </>}
       <Err>{err}</Err>
       <Actions><Btn primary onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Btn></Actions>
     </>
@@ -436,6 +447,7 @@ function PeopleSection({ b }) {
   const [armed, setArmed] = useState(null);
   const go = async () => {
     const who = login.trim().replace(/^@/, "");
+    if (busy) return;
     setErr("");
     if (!who) return;
     if (!isUsername(who)) return setErr("That isn't a GitHub username: letters, numbers and single dashes.");
@@ -604,7 +616,7 @@ function RecordsSection({ b, nav }) {
   const [err, setErr] = useState("");
   const remove = async () => {
     if (!armed) return setArmed(true);
-    try { const config = await removeDomain(p, b.domain); setProject(p.full, config); say(`Removed ${b.domain}`); nav.close(); } catch (e) { setErr(domainError(e)); }
+    try { const config = await removeDomain(p, b.domain); setProject(p.full, config); say(`Removed ${b.domain}`); nav.block(`h:${p.full}`); } catch (e) { setErr(domainError(e)); }
   };
   return (
     <>
@@ -948,12 +960,17 @@ function PublishSection({ b, nav }) {
       {b.loose ? (
         <Group label="Not connected yet"><Note>Connect it to a repository and Bridge exports the site there whenever you publish, then hosts it.</Note></Group>
       ) : (
-        <Group label="Last publish" end={info?.build ? `Build ${info.build}` : ""}>
+        <Group label={BUILDERS[b.type].last} end={info?.build ? `Build ${info.build}` : ""}>
           <Rows items={[
-            { key: "pub", st: info?.publishedAt ? "ok" : "", title: "Published in Framer", note: info?.publishedAt ? dayFmt(info.publishedAt) : "Waiting for the first export", end: info?.publishedAt ? ago(info.publishedAt) : "" },
-            { key: "exp", st: r ? "ok" : "", title: "Exported", note: r ? `${n_(r.pages.length, "page")} · ${r.files} files · ${n_(info?.cmsCollections ?? 0, "CMS collection")}` : "Not yet", end: r?.exportedAt ? ago(r.exportedAt) : "" },
+            { key: "pub", st: info?.publishedAt ? "ok" : "", title: BUILDERS[b.type].stamped, note: info?.publishedAt ? dayFmt(info.publishedAt) : "Waiting for the first export", end: info?.publishedAt ? ago(info.publishedAt) : "" },
+            { key: "exp", st: r ? "ok" : "", title: "Exported", note: r ? `${n_(r.pages.length, "page")} · ${r.files} files${b.type === "framer" ? ` · ${n_(info?.cmsCollections ?? 0, "CMS collection")}` : ""}` : "Not yet", end: r?.exportedAt ? ago(r.exportedAt) : "" },
             ...b.projects.map((f) => ({ key: f, st: g_st(f), title: f.split("/")[1], onClick: () => nav.block(`r:${f}`), note: "Exports into this repository" })),
           ]} />
+        </Group>
+      )}
+      {!b.loose && r?.notes?.length > 0 && (
+        <Group label="Won't work in the copy">
+          {r.notes.map((text, i) => <Note key={i}>{text}</Note>)}
         </Group>
       )}
       <Actions>
@@ -1022,7 +1039,7 @@ export function ConnectionsSection() {
       <Props><PropSeg k="Appearance" items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></Props>
       <Group label="Cables: the colour of what flows through them">
         <div className="p-rows">
-          {[sw("design", "Design", "Framer, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"), { key: "tie", title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut.", tie: true }].map((r) => (
+          {[sw("design", "Design", "Framer, Webflow or WordPress, into code"), sw("code", "Code", "GitHub, into hosting or another repository"), sw("host", "Hosting", "Vercel and GitHub Pages, out to an address"), sw("data", "Data", "Supabase, into the app that reads it"), { key: "tie", title: "Tie", note: "Drag across cables to tie them. Drag a tie to slide it. Double-click to cut.", tie: true }].map((r) => (
             <div className="p-row two" key={r.key}>
               <span className="k"><span className="clip"><i className={r.tie ? "swatch tie" : `swatch k-${r.swatch}`} />{r.title}</span><span className="s">{r.note}</span></span>
             </div>
@@ -1104,7 +1121,7 @@ function framerPlan(b, g, nav) {
   if (b.loose) actions.push(act("connect", "Connect to a repository", I.repo, { onClick: () => nav.newFrom(b, "repo") }));
   else if (p) actions.push(act("repo", `Open ${p.full.split("/")[1]}`, I.repo, { onClick: () => nav.block(`r:${p.full}`) }));
   actions.push(act("view", "View site", I.out, { href: b.url, primary: true }));
-  const figs = !b.loose && r ? [[info?.publishedAt ? short(info.publishedAt) : "–", "since the last publish"], [String(r.pages.length), r.pages.length === 1 ? "page" : "pages"]] : null;
+  const figs = !b.loose && r ? [[info?.publishedAt ? short(info.publishedAt) : "–", BUILDERS[b.type].since], [String(r.pages.length), r.pages.length === 1 ? "page" : "pages"]] : null;
   const doors = [
     { key: "publish", title: "Publish", icon: I.clock, Body: PublishSection, value: b.loose ? "Not yet" : info?.build ? `Build ${info.build}` : "–", label: b.loose ? "Connect first" : r?.exportedAt ? `Exported ${agoShort(r.exportedAt).toLowerCase()}` : "Waiting" },
     b.loose ? null : { key: "pages", title: "Pages", icon: I.pages, Body: PagesSection, props: { p }, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${r.files} files` : "After export" },
@@ -1184,7 +1201,7 @@ function supabasePlan(b, g, nav) {
 
 /** The overview's figures, actions and doorways, for block b. */
 export function plan(b, g, nav) {
-  const f = b.type === "framer" ? framerPlan
+  const f = isSite(b.type) ? framerPlan
     : b.type === "repo" ? (b.project ? siteRepoPlan : repoPlan)
     : b.type === "vercel" || b.type === "pages" ? hostPlan
     : b.type === "domain" ? domainPlan

@@ -1,9 +1,9 @@
 # Bridge
 
 Bridge connects your sites, code and hosting, and keeps them in sync. It
-connects a published Framer site to a GitHub repository and keeps a copy of it
-there, hosted on GitHub Pages or Vercel, and it copies folders between
-repositories.
+connects a published Framer, Webflow or WordPress site to a GitHub repository
+and keeps a copy of it there, hosted on GitHub Pages or Vercel, and it copies
+folders between repositories.
 
 **Open the app:** https://framer-bridge-khaki.vercel.app/ (also still at https://geremyrobinson.github.io/framer-bridge/)
 
@@ -15,38 +15,82 @@ repositories.
    Signed in with GitHub, your sites are saved per user in Supabase
    (`supabase/schema.sql`, one row per user behind row-level security), so
    they follow you to every device.
-2. Connect a site: add a Framer site block (the + in the bar), then drag its
+2. Connect a site: add a Framer, Webflow or WordPress site block (the + in the bar), then drag its
    port to a repository block, or drop it on empty space and pick a repository
    or a new one. The app turns on
    GitHub Pages and commits these to the repo:
    - `.github/workflows/sync.yml`, the sync workflow
    - `tools/export.mjs`, the exporter
    - `tools/project.mjs`, which saves the design project when a key is set
-   - `tools/react.mjs`, which rebuilds the site as a React app
+     (Framer sites only)
+   - `tools/react.mjs`, which rebuilds the site as a React app (Framer sites only)
    - `.site.json`, the project's settings
 
-   Each sync also commits the full exported site to `site/` and a React +
-   Vite version of it to `app/` (served as a preview at `<site>/react/`),
-   which runs none of the builder's code. When the design project is saved,
+   Each sync also commits the full exported site to `site/` and, for a Framer
+   site, a React + Vite version of it to `app/` (served as a preview at
+   `<site>/react/`), which runs none of the builder's code. When the design project is saved,
    the site's own code components (from `project/code/`) run live in it.
    Hand-written replacements for parts that only exist at run time go in
    `app/src/custom/` (listed in its `islands.json`) and survive every sync. Nothing Bridge
-   writes to the repo names Framer: file names, commit messages, the README
-   and the exported site itself only carry the site's own name (the exporter
-   replaces the builder's name in the output; `--keep-names` turns that off).
-   The exporter also removes the builder's "Made in" badge (`--keep-badge`
-   keeps it), and the sync's export check warns if one is still in a page.
+   itself writes to the repo names a builder: file names, commit messages and
+   the README only carry the site's own name. In a Framer site's export the
+   builder's name is replaced too, in the downloaded files' names, in markup
+   and in code (`--keep-names` turns that off), and its "Made in" badge is
+   removed (`--keep-badge` keeps it; the sync's export check warns if one is
+   still in a page). A Webflow or WordPress export keeps its names, because
+   those sites' own scripts and plug-ins rely on them: see
+   [Webflow and WordPress](#webflow-and-wordpress).
 
-   Bridge keeps these four files current on every connected site: each time
+   Bridge keeps the workflow and tools current on every connected site: each time
    it opens, it compares each site's workflow and tools with its own and
    commits any that differ in one "Update Bridge's tools" commit. That push
    starts a sync, so the site is re-exported with the new tools straight away.
    Repos connected before this used `framer-bridge.yml`, `framer-export.mjs`
    and `.framer-bridge.json`; Bridge still reads those, and reconnecting a
    repo swaps them for the new names.
-3. From then on, publishing in Framer is all you do. Every 15 minutes the
-   workflow checks whether the Framer site changed, and if it did, exports it
-   and deploys it to Pages. **Sync now** does it immediately.
+3. From then on, publishing in Framer or Webflow, or editing in WordPress, is
+   all you do. Every 15 minutes the workflow checks whether the site changed,
+   and if it did, exports it and deploys it to Pages. **Sync now** does it
+   immediately.
+
+   A sync that would publish a damaged copy fails instead, and the last good
+   version stays up: when the homepage or a page in the sitemap can't be
+   fetched, or when the site has more pages than the limit (500). Raise the
+   limit in the repository's Settings (**Page limit**, kept as `maxPages` in
+   `.site.json`). A page that is only linked to and answers 404 is left out
+   and counted, without failing the sync.
+
+## Webflow and WordPress
+
+A Webflow site and a WordPress site are blocks of their own, added and
+connected the same way as a Framer site. What the site was made with is kept
+as `"builder"` in `.site.json` (left out for Framer); the exporter also works
+it out from the homepage, so a repository that doesn't say still gets the
+right treatment. `tools/export.mjs` has a profile for each
+(`--builder webflow|wordpress|site` says it outright):
+
+| | Webflow | WordPress |
+| --- | --- | --- |
+| Address | `yoursite.webflow.io` or the site's own domain | the site's own address, or `yoursite.wordpress.com` |
+| A change is noticed by | the "Last Published" stamp Webflow writes into every page | the newest post's and page's edit time, from the site's public REST API (the sitemap's dates when that is closed) |
+| Media | downloaded from Webflow's file hosts, with the script chunks its loader names | `wp-content` and `wp-includes` files, including those only named in scripts and lazy-load attributes |
+| Left out | the generator tag | admin, sign-in, feeds, the API, trackbacks and comment pages; the feed, API and editor links in each page's head |
+
+What can't work in a static copy is found during the export, written to
+`export-report.json` (`notes`), printed in the sync's log and listed in the
+site block's Publish section under **Won't work in the copy**:
+
+- **Webflow**: forms still send to Webflow, which may not accept them from
+  another address (send a test one); site search and the shop need Webflow's
+  hosting. The Webflow badge, where a site has one, is left as it is.
+- **WordPress**: comment forms send to the original site; the search box
+  opens its results there; contact forms handled by a plug-in may not send;
+  a shop needs WordPress itself. The copy is a snapshot: anything WordPress
+  works out per visitor (sign-in, carts, members' pages) isn't in it.
+
+The design-project save and the React version are Framer-only, so those
+repositories go without `tools/project.mjs` and `tools/react.mjs`, and their
+Settings have no Design project.
 
 ## Private repositories: Vercel
 
@@ -127,7 +171,7 @@ it acts on it; any other cable is kept as you drew it.
 
 | Block | Kind | What its cable does |
 | --- | --- | --- |
-| Framer site | Design (teal) | into a repository: Bridge exports the site there on every publish |
+| Framer site, Webflow site, WordPress site | Design (teal) | into a repository: Bridge exports the site there on every publish (WordPress: whenever a post or page changes) |
 | GitHub repository | Code (violet) | into another repository: copies a folder over on every push |
 | GitHub Pages, Vercel | Hosting (blue) | out to the site's domains |
 | Supabase | Data (pink) | into the hosting of the app that reads it |
@@ -208,14 +252,15 @@ Escape goes back, then closes. A section's buttons sit at the panel's foot.
   day), Jobs (each pg_cron job, its schedule in words, its last run, failures in a day),
   Functions (database and edge), Storage (buckets, public or private), If it stops, On
   the canvas.
-- A Framer site: Publish, Pages, On the canvas.
+- A Framer, Webflow or WordPress site: Publish (with what won't work in the copy), Pages,
+  On the canvas.
 - Activity (a live feed across every project: syncs, deploys, Supabase changing state)
   and Connections (GitHub, Vercel and Supabase, connected or not, appearance, sign out)
   open in the panel too.
 
 A site's **timeline** opens in a dock over the bottom of the canvas (Timeline in its
 panel or its ••• menu; while a sync runs, its amber button, or the timer in the pill).
-A lane per system (Framer, GitHub, GitHub Pages or Vercel, the address), drawn from the
+A lane per system (the site's builder, GitHub, GitHub Pages or Vercel, the address), drawn from the
 times GitHub reports for each job and step:
 
 - **Sync**: one run. Each step is a pill as long as it took; a lane waiting its turn is
@@ -240,8 +285,8 @@ The bar at the top, the island, is for status, search and adding:
   connections, appearance and Sign out. Type to narrow it to every block and action;
   arrow keys move, Enter goes.
 - **A new block starts on the canvas**: + puts a dashed block in the nearest clear spot to
-  the middle of the screen, and the island asks what it is: Framer site, GitHub
-  repository, Vercel or Supabase. Then it only asks what it must (which repository,
+  the middle of the screen, and the island asks what it is: Framer site, Webflow
+  site, WordPress site, GitHub repository, Vercel, Supabase or Claude. Then it only asks what it must (which repository,
   which Supabase project, which address).
 - **Vercel**: with a Vercel token saved (Connections), it lists your Vercel projects;
   picking one adds its GitHub repository, and its Vercel block comes with it from the
@@ -253,7 +298,7 @@ A site's repository's Sync section shows four steps:
 
 | Light | Meaning |
 | --- | --- |
-| Check | Can the published Framer site be reached |
+| Check | Can the published site be reached |
 | Export | Was a new version found and exported |
 | Deploy | Was the export deployed to GitHub Pages or Vercel |
 | Live | Is the site being served |
@@ -291,11 +336,18 @@ doesn't show them.
 
 ## Limits
 
-- Anything that runs on Framer's servers doesn't work in the copy: forms,
-  checkout, CMS search, analytics.
-- The exporter reads Framer's published output, so a change on Framer's side
-  can break it until the exporter is updated. Update `template/export.mjs`
-  here, then re-connect a project (or copy the file into its `tools/` folder).
+- Anything that runs on the builder's servers doesn't work in the copy: forms,
+  checkout, CMS search, comments, analytics. For Webflow and WordPress the
+  export says which of these a site uses.
+- The exporter reads the builder's published output, so a change on the
+  builder's side can break it until the exporter is updated. Update
+  `template/export.mjs` here; Bridge then commits it to every connected site
+  the next time it opens.
+- The Webflow and WordPress profiles are tested against stand-in sites built
+  from those builders' real markup (`tests/export-builders.test.mjs`), not yet
+  against a wide range of live sites: themes and plug-ins vary, so look over
+  the first export of a new site.
+- A site with more than 500 pages needs its Page limit raised (Settings).
 - GitHub pauses scheduled workflows in a repository after 60 days without any
   commits. Pressing **Sync now** or pushing anything wakes it up.
 - Pages on a private repository needs a paid GitHub plan.
@@ -322,6 +374,7 @@ stays put, a body that scrolls) built from tiles on a `Grid`, panels, rows and
 
 ```sh
 npm install
+npx playwright install chromium        # once: the browser the tests drive
 npm run dev            # http://localhost:5173
 sh scripts/build-site.sh && npm test   # builds _site, then tests it in Chromium
 ```
@@ -336,6 +389,23 @@ settings, connecting a site, linking and unlinking repositories, domains, a proj
 on Vercel with Supabase (and Supabase going down), drawn cables, widget sizes, the
 tablet and phone layouts (390 and 320 wide) and signing out. `scripts/build-site.sh` is what Vercel and GitHub Pages run;
 it also copies `template/` (the files Bridge installs in a repository) into the site.
+
+The other test files each cover one part and run on their own with `node`:
+
+| File | What it covers |
+| --- | --- |
+| `tests/export.test.mjs` | the exporter against a stand-in Framer site |
+| `tests/export-builders.test.mjs` | the exporter's Webflow and WordPress profiles, and a site made with neither |
+| `tests/links.test.mjs` | copying folders between repositories |
+| `tests/template-sync.test.mjs` | the sync workflow's own scripts: the fingerprint, the export check, what it passes on |
+| `tests/template-project.test.mjs`, `tests/template-react.test.mjs` | the design-project and React tools |
+| `tests/fixes.test.mjs` | situations Bridge once got wrong (GitHub down, a paused Supabase, a failed connect, keyboard use), one scene each |
+| `tests/builders.test.mjs` | Webflow and WordPress in the app: adding, connecting, wording, settings |
+
+The browser tests share `tests/harness.mjs`; `ONLY="part of a scene's name"` runs
+just the matching scenes, and a folder given as an argument collects screenshots.
+The exporter's other options (`--live-url`, `--max-pages`, `--extra-host`,
+`--static`, …) are listed by `node template/export.mjs --help`.
 
 ## Font
 

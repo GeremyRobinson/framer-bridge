@@ -10,6 +10,7 @@ import { siteDomains } from "./domains.js";
 import { supaState } from "./systems.js";
 import { host } from "./format.js";
 import { runState } from "./ai.js";
+import { BUILDERS, isSite, builderOf, builderOfProject } from "./builders.js";
 
 /**
  * What each kind of block is. cat: the kind of system, which sets its colour (never
@@ -18,7 +19,8 @@ import { runState } from "./ai.js";
  * rows; m: adds the last run, or the figure; l: adds a chart). An address is always compact.
  */
 export const KINDS = {
-  framer: { name: "Framer site", title: "Framer", cat: "design", to: ["repo"], sizes: ["s", "m"], what: "A published site. Bridge exports it into a repository whenever you publish." },
+  // The site builders (builders.js): each a published site that feeds a repository.
+  ...Object.fromEntries(Object.entries(BUILDERS).map(([key, b]) => [key, { name: b.kind, title: b.name, cat: "design", to: ["repo"], sizes: ["s", "m"], what: b.what }])),
   repo: { name: "GitHub repository", title: "GitHub", cat: "code", to: ["repo", "pages", "vercel"], sizes: ["s", "m", "l"], what: "Where the code lives. It can copy a folder into another repository, or be hosted." },
   pages: { name: "GitHub Pages", title: "GitHub Pages", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Free hosting for a public repository." },
   vercel: { name: "Vercel", title: "Vercel", cat: "host", to: ["domain"], sizes: ["s", "m"], what: "Hosting for any repository, private ones included." },
@@ -78,7 +80,7 @@ export function graph() {
   for (const p of S.projects.values()) {
     const m = p.loaded ? model(p) : null;
     const st = !m ? "busy" : m.state[0];
-    const f = add({ id: `f:${p.config.framerUrl}`, type: "framer", url: p.config.framerUrl, name: host(p.config.framerUrl), projects: [] });
+    const f = add({ id: `f:${p.config.framerUrl}`, type: builderOfProject(p), url: p.config.framerUrl, name: host(p.config.framerUrl), projects: [] });
     f.projects.push(p.full);
     // A site's light: could Bridge reach it when it last checked.
     const fs = !m ? "busy" : m.source === "idle" ? "" : m.source;
@@ -105,14 +107,15 @@ export function graph() {
     dest.st ??= st;
     link(src.id, dest.id, st, { lid: l.id });
   }
-  for (const url of S.looseSites) add({ id: `f:${url}`, type: "framer", url, name: host(url), loose: true, projects: [], st: "" });
+  for (const url of S.looseSites) add({ id: `f:${url}`, type: builderOf(url), url, name: host(url), loose: true, projects: [], st: "" });
   for (const full of S.looseRepos) repoBlock(full);
 
   // Any other repository Bridge knows is hosted: its host and address, from its deploys.
   for (const b of [...blocks.values()]) {
     if (b.type !== "repo" || b.project) continue;
     const info = S.repoInfo.get(b.full);
-    if (!info?.loaded || info.err) { b.st ??= info?.err ? "" : "busy"; continue; }
+    // A read GitHub didn't answer keeps what the last one found (info.known).
+    if (!info?.loaded || (info.err && !info.known)) { b.st ??= info?.err ? "" : "busy"; continue; }
     b.st ??= "ok";
     if (!info.host) continue;
     const last = info.deploys?.[0];
@@ -164,7 +167,7 @@ export function graph() {
   }
 
   for (const b of blocks.values()) {
-    if (b.type === "framer") b.sub = b.loose ? "Not connected yet" : "Published site";
+    if (isSite(b.type)) b.sub = b.loose ? "Not connected yet" : "Published site";
     if (b.type === "repo" && !b.project) {
       b.loose = !links.some((l) => l.from === b.id || l.to === b.id);
       b.sub = b.loose && !b.info?.host ? `${b.full} · not linked yet` : b.full;
@@ -186,7 +189,7 @@ export function canLink(a, b, links) {
 }
 /** What Bridge does with a cable from a to b: "sync", "copy", "data" or null (just drawn). */
 export function meaning(a, b) {
-  if (a.type === "framer" && b.type === "repo" && !b.project) return "sync";
+  if (isSite(a.type) && b.type === "repo" && !b.project) return "sync";
   if (a.type === "repo" && b.type === "repo") return "copy";
   if (a.type === "supabase") return "data";
   if (a.type === "claude" && b.type === "repo") return "ai";
@@ -195,7 +198,7 @@ export function meaning(a, b) {
 
 // ------------------------------------------------------------------ where blocks sit
 
-const COLS = { framer: 0, claude: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
+const COLS = { framer: 0, webflow: 0, wordpress: 0, claude: 0, repo: 1, supabase: 1, pages: 2, vercel: 2, domain: 3 };
 const GAP_X = 96, GAP_Y = 40;
 /** Room between projects, for each project's tag above it. */
 export const FRAME = { pad: 0, top: 34 };

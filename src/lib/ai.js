@@ -97,14 +97,14 @@ function filesFor(full, a) {
  */
 export async function install(a, full, key) {
   if (key) await putSecret(full, secretOf(a), key.trim());
-  await commitFiles(full, filesFor(full, a), `Add ${a.name}: answers ${a.trigger} in issues and pull requests`);
+  await commitFiles(full, filesFor(full, a), `Add ${a.name}: answers ${a.trigger} in issues and pull requests`, await branchOf(full));
   if (!a.repos.includes(full)) a.repos.push(full);
   save();
   await loadAccount(a, { keys: true });
 }
 /** Take an account out of a repository: its workflow goes; its secret too. */
 export async function uninstall(a, full) {
-  await commitFiles(full, { [pathOf(a)]: null }, `Remove ${a.name}`).catch((e) => { if (e.status !== 404 && e.status !== 422) throw e; });
+  await commitFiles(full, { [pathOf(a)]: null }, `Remove ${a.name}`, await branchOf(full)).catch((e) => { if (e.status !== 404 && e.status !== 422) throw e; });
   await gh(`/repos/${full}/actions/secrets/${secretOf(a)}`, { method: "DELETE" }).catch(() => {});
   a.repos = a.repos.filter((r) => r !== full);
   save();
@@ -113,10 +113,22 @@ export async function uninstall(a, full) {
 /** A new trigger, or a new name: every repository gets the workflow again. */
 export async function update(a, changes) {
   if (changes.trigger != null && !okTrigger(changes.trigger)) throw new Error("A phrase is @ and a name, like @claude-pro.");
+  const was = { name: a.name, trigger: a.trigger };
   Object.assign(a, changes, changes.name != null ? { name: cleanName(changes.name) || a.name } : {});
+  try {
+    for (const full of a.repos) await commitFiles(full, filesFor(full, a), `${a.name} answers ${a.trigger}`, await branchOf(full));
+  } catch (err) {
+    // Not written everywhere: the account keeps its old name and phrase, so saving again
+    // writes the new ones to every repository, the ones that got them included.
+    Object.assign(a, was);
+    throw err;
+  }
   save();
-  for (const full of a.repos) await commitFiles(full, filesFor(full, a), `${a.name} answers ${a.trigger}`);
   await loadAccount(a);
+}
+/** A repository's default branch: workflows only answer from there. */
+async function branchOf(full) {
+  return S.repoInfo.get(full)?.branch || S.allRepos.find((r) => r.full_name === full)?.default_branch || (await gh(`/repos/${full}`)).default_branch || "main";
 }
 export const replaceKey = (a, full, key) => putSecret(full, secretOf(a), key.trim());
 /** Pause or resume an account: its workflow, in every repository. */
@@ -127,6 +139,27 @@ export async function setPaused(a, paused) {
 
 // ------------------------------------------------------------------ what it's done
 
+/**
+ * An account's runs in one repository, without the ones it skipped. Its workflow starts
+ * on every comment and skips those that don't say its phrase, so in a busy repository
+ * the newest runs are nearly all skipped: up to three pages are read until 20 real ones
+ * are found. null when the workflow isn't there; the runs known before when GitHub
+ * doesn't answer.
+ */
+async function claudeRuns(full, a, known) {
+  const real = [];
+  for (let page = 1; page <= 3; page++) {
+    let batch;
+    try { batch = (await gh(`/repos/${full}/actions/workflows/${fileOf(a)}/runs?per_page=100&page=${page}`)).workflow_runs || []; } catch (e) {
+      if (e.status === 404) return null;
+      return page === 1 ? known || [] : real;
+    }
+    real.push(...batch.filter((r) => r.conclusion !== "skipped"));
+    if (batch.length < 100 || real.length >= 20) break;
+  }
+  return real.slice(0, 30);
+}
+
 /** Its runs in each repository, newest first, and whether its key is there. */
 export async function loadAccount(a, { keys = false } = {}) {
   const prev = S.aiRuns.get(a.id);
@@ -134,7 +167,7 @@ export async function loadAccount(a, { keys = false } = {}) {
     // Whether its key is there is asked once, and again after Bridge changes it.
     const known = !keys && prev?.repos?.find((r) => r.full === full && r.hasKey != null);
     const [runs, wf, names] = await Promise.all([
-      gh(`/repos/${full}/actions/workflows/${fileOf(a)}/runs?per_page=30`).then((r) => r.workflow_runs || [], (e) => (e.status === 404 ? null : [])),
+      claudeRuns(full, a, prev?.repos?.find((r) => r.full === full)?.runs),
       gh(`/repos/${full}/actions/workflows/${fileOf(a)}`).catch(() => null),
       known ? null : secretNames(full).catch(() => null),
     ]);

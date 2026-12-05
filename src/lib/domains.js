@@ -5,15 +5,16 @@
 // registrars like Squarespace have no API for it. Only website records are listed, so
 // email records stay as they are.
 
-import { gh, commitFiles, enablePages, configFile, b64decode, CONFIG_PATH } from "./github.js";
+import { gh, commitFiles, enablePages, configFile, b64decode, CONFIG_PATH, LEGACY } from "./github.js";
 import { onVercel } from "./status.js";
 import { normalizeDomain } from "./format.js";
 import { store } from "./store.js";
 
 export const VERCEL_TOKEN_KEY = "framer-bridge:vercel-token";
 const PAGES_IPS = ["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"];
-// Two-part endings a domain can be registered under, so example.co.uk is a root domain.
-const SECOND_LEVEL = /\.(co|com|org|net|gov|ac|edu)\.(uk|au|nz|jp|br|za|mx|in)$/;
+// Two-part endings a domain can be registered under, so example.co.uk is a root domain:
+// the usual second levels under any two-letter country ending (example.com.sg).
+const SECOND_LEVEL = /\.(?:(?:co|com|org|net|gov|ac|edu|or|ne|go|gob|mil|nom|sch)\.[a-z]{2}|(?:ltd|plc|me)\.uk)$/;
 export const rootDomain = (d) => d.split(".").slice(SECOND_LEVEL.test(d) ? -3 : -2).join(".");
 export const isRoot = (d) => rootDomain(d) === d;
 export const hasVercelToken = () => Boolean(store.get(VERCEL_TOKEN_KEY));
@@ -27,14 +28,15 @@ export function setVercelToken(t) {
 export async function vercelApi(path, { method = "GET", body } = {}) {
   const token = store.get(VERCEL_TOKEN_KEY);
   if (!token) throw new Error("No Vercel token saved.");
-  const call = async (url) => {
+  const call = async (url, { method, body }) => {
     const res = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw Object.assign(new Error(data?.error?.message || `Vercel said ${res.status}`), { status: res.status, code: data?.error?.code });
     return data;
   };
-  vercelTeam ??= (await call("https://api.vercel.com/v2/user")).user?.defaultTeamId || "";
-  return call(`https://api.vercel.com${path}${path.includes("?") ? "&" : "?"}${vercelTeam ? `teamId=${vercelTeam}` : ""}`);
+  // Which team the token works in is its own read, whatever the call itself does.
+  vercelTeam ??= (await call("https://api.vercel.com/v2/user", { method: "GET" })).user?.defaultTeamId || "";
+  return call(`https://api.vercel.com${path}${path.includes("?") ? "&" : "?"}${vercelTeam ? `teamId=${vercelTeam}` : ""}`, { method, body });
 }
 const vercelProject = (p) => p.full.split("/")[1].toLowerCase();
 
@@ -53,6 +55,7 @@ function whoServes(a, cname) {
   if (has(/squarespace\.com$|^198\.185\.159\.|^198\.49\.23\./)) return "Squarespace";
   if (has(/wixdns\.net$|wix\.com$/)) return "Wix";
   if (has(/webflow\.io$|webflow\.com$/)) return "Webflow";
+  if (has(/wordpress\.com$|wpcomstaging\.com$|^192\.0\.78\./)) return "WordPress.com";
   return a.length || cname.length ? "somewhere else" : null;
 }
 /** Where a domain's DNS is managed, from its nameservers. */
@@ -80,7 +83,8 @@ async function saveDomains(p, domains) {
     config.domain = domains[0] || undefined;
     await enablePages(p.full, config.domain);
   }
-  await commitFiles(p.full, { [CONFIG_PATH]: configFile(config) }, "Update domains");
+  // A repository still on the old names keeps its config where its workflow reads it.
+  await commitFiles(p.full, { [config.legacy ? LEGACY.config : CONFIG_PATH]: configFile(config) }, "Update domains");
   return config;
 }
 
@@ -122,7 +126,7 @@ export async function framerDomain(p, domains) {
   if (!f) return null;
   const canon = b64decode(f.content).match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/)?.[1];
   const d = canon && new URL(canon).hostname.toLowerCase();
-  if (!d || /framer\.(app|website|ai)$|\.github\.io$|\.vercel\.app$/.test(d) || domains.includes(d)) return null;
+  if (!d || /framer\.(app|website|ai)$|\.webflow\.io$|\.wordpress\.com$|\.github\.io$|\.vercel\.app$/.test(d) || domains.includes(d)) return null;
   // On Vercel, bring the bare and the www version over together.
   return onVercel(p) ? [...new Set([d, d.startsWith("www.") ? d.slice(4) : `www.${d}`])] : [d];
 }

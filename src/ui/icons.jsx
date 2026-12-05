@@ -17,6 +17,8 @@ export const I = {
   globe: svg(<><circle cx="10" cy="10" r="7.5" /><path d="M2.5 10h15M10 2.5c2.5 3 2.5 12 0 15M10 2.5c-2.5 3-2.5 12 0 15" /></>),
   pages: svg(<><rect x="4" y="3" width="11" height="14" rx="2.5" /><path d="M7.5 7h4M7.5 10h4" /></>),
   framer: svg(<><path d="M5 2.5h10v5H10L5 2.5Z" /><path d="M5 7.5h5l5 5H5v-5Z" /><path d="M5 12.5h5v5l-5-5Z" /></>),
+  webflow: svg(<path d="M2.5 6.5 5.6 14 9 7.8l2.3 6.2 6.2-7.5" />),
+  wordpress: svg(<><circle cx="10" cy="10" r="7.5" /><path d="M5.4 7.6 7.9 14l2.1-5 2.1 5 2.5-6.4" /></>),
   repo: svg(<><path d="M5 3.5h9.5v13H5.5A1.5 1.5 0 0 1 4 15V4.5a1 1 0 0 1 1-1Z" /><path d="M4 14.5h10.5" /></>),
   vercel: svg(<path d="M10 3.5 17 16H3L10 3.5Z" />),
   data: svg(<><ellipse cx="10" cy="5" rx="6" ry="2.5" /><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5" /><path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" /></>),
@@ -53,4 +55,4 @@ export const I = {
 };
 
 /** The icon for a kind of block. */
-export const kindIcon = (type) => ({ framer: I.framer, repo: I.repo, pages: I.globe, vercel: I.vercel, domain: I.domain, supabase: I.data, claude: I.claude })[type];
+export const kindIcon = (type) => ({ framer: I.framer, webflow: I.webflow, wordpress: I.wordpress, repo: I.repo, pages: I.globe, vercel: I.vercel, domain: I.domain, supabase: I.data, claude: I.claude })[type];

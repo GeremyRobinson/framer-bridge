@@ -360,6 +360,7 @@ export function createCables(map, svg, store, { events = map, scale = () => 1, i
     }
     if (t) {
       e.preventDefault();
+      e.onTie = true; // the canvas reads this: a double-click that cut a tie is not a new block
       const now = performance.now();
       if (lastTap.tie === t && now - lastTap.t < 380) { removeTie(t); lastTap = { t: 0, tie: null }; wake(); return; }
       lastTap = { t: now, tie: t };

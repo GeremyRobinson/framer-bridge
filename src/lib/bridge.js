@@ -6,7 +6,8 @@ import * as account from "./account.js";
 import { gh, setToken, readConfig, readLinks, topLevel, friendly, sleep } from "./github.js";
 import { loadStatus, loadLinkStatus, model } from "./status.js";
 import { dispatch, dispatchPull, updateTools } from "./actions.js";
-import { normalizeFramerUrl } from "./format.js";
+import { normalizeSiteUrl } from "./format.js";
+import { setSaid, guessBuilder } from "./builders.js";
 import { store } from "./store.js";
 import { watchSystems } from "./systems.js";
 
@@ -16,6 +17,8 @@ const LINKS_CACHE_KEY = "framer-bridge:links";
 const SITES_KEY = "framer-bridge:sites";
 const REPO_SOURCES_KEY = "framer-bridge:repo-sources";
 const SYSTEMS_KEY = "framer-bridge:systems";
+// The settings as this browser and the account last agreed on them (per GitHub account).
+const SYNCED_KEY = "framer-bridge:synced";
 
 export const S = {
   phase: "starting", // "starting" | "signedOut" | "in"
@@ -36,6 +39,8 @@ export const S = {
   wires: [],
   /** Block id -> "s" | "m" | "l", where it was changed from the default. */
   sizes: {},
+  /** Site address -> "webflow" | "wordpress", for sites added as one of those (builders.js). */
+  builders: {},
   /** Claude accounts on the canvas: [{ id, name, trigger, repos }] (ai.js). */
   ai: [],
   /** Account id -> its runs, per repository (ai.js loadAccount). */
@@ -46,6 +51,8 @@ export const S = {
   supa: new Map(),
   scanning: false,
   scanError: null,
+  /** Why Bridge couldn't open yet (GitHub not answering); it keeps trying. */
+  startError: null,
   /** A short message the bar shows for a moment: { text, state }. */
   note: null,
   version: 0,
@@ -66,14 +73,29 @@ export function say(text, state = "ok") {
 
 // ------------------------------------------------------------------ signing in
 
+let startTries = 0, startTimer;
 export async function start() {
+  clearTimeout(startTimer);
   let session = null;
   try { session = await account.currentSession(); } catch (err) { console.warn("Couldn't read the sign-in", err); }
   S.accountId = session?.user?.id || null;
   // GitHub hands over its token only on the way back from signing in.
   let token = session?.provider_token || store.get(TOKEN_KEY);
   if (token) {
-    try { await signIn(token, null, Boolean(session?.provider_token)); return; } catch { store.del(TOKEN_KEY); token = null; }
+    try { await signIn(token, null, Boolean(session?.provider_token)); S.startError = null; return; } catch (err) {
+      // Only GitHub refusing the token means it's no good. Being offline, GitHub being
+      // down or its hourly limit must not sign anyone out: keep the token and try again.
+      if (err.status !== 401) {
+        store.set(TOKEN_KEY, token);
+        S.startError = err.status ? friendly(err) : "Can't reach GitHub";
+        S.phase = "starting";
+        changed();
+        startTimer = setTimeout(start, Math.min(60000, 3000 * 2 ** startTries++));
+        return;
+      }
+      store.del(TOKEN_KEY);
+      token = null;
+    }
   }
   if (session && !token) { S.accountId = null; await account.signOut(); }
   S.phase = "signedOut";
@@ -139,21 +161,56 @@ function loadCanvas(login) {
   S.wires = systems.wires || [];
   S.sizes = systems.sizes || {};
   S.ai = systems.ai || [];
+  S.builders = systems.builders || {};
+  setSaid(S.builders);
 }
 
 let pushTimer;
-const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai });
+const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai, builders: S.builders });
 export const saveSystems = () => saveSites();
-function saveSites() {
+function saveLocal() {
   if (owner) {
     store.set(own(SITES_KEY), JSON.stringify(S.looseSites));
     store.set(own(REPO_SOURCES_KEY), JSON.stringify(S.looseRepos));
-    store.set(own(SYSTEMS_KEY), JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai }));
+    store.set(own(SYSTEMS_KEY), JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai, builders: S.builders }));
   }
   changed();
+}
+function saveSites() {
+  saveLocal();
   if (!S.accountId) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => account.saveSettings(S.accountId, settings()).catch((err) => console.warn("Couldn't save settings", err)), 500);
+  pushTimer = setTimeout(() => {
+    const sent = settings(), text = JSON.stringify(sent);
+    account.saveSettings(S.accountId, sent).then(() => store.set(own(SYNCED_KEY), text), (err) => console.warn("Couldn't save settings", err));
+  }, 500);
+}
+
+/**
+ * Bring a list from another device together with this one's. base is the list both last
+ * agreed on: what was in it and is gone from one side was removed there, so it goes;
+ * what is new on either side stays. Without a base (a first visit) everything is kept.
+ */
+export function merge(base, local, remote, key) {
+  const has = (list) => new Set((list || []).map(key));
+  const b = has(base), l = has(local), r = has(remote);
+  const text = (x) => JSON.stringify(x);
+  const was = new Map((base || []).map((x) => [key(x), text(x)]));
+  const mine = new Map(local.map((x) => [key(x), x]));
+  const out = [];
+  for (const x of remote) {
+    const k = key(x);
+    if (base && b.has(k) && !l.has(k)) continue; // removed here
+    // Changed here since the two agreed: this device's version.
+    out.push(mine.has(k) && base && text(mine.get(k)) !== was.get(k) ? mine.get(k) : x);
+  }
+  for (const x of local) {
+    const k = key(x);
+    if (r.has(k)) continue;
+    if (base && b.has(k)) continue; // removed on the other device
+    out.push(x);
+  }
+  return out;
 }
 
 /** Brings in the sites saved on other devices. */
@@ -161,23 +218,24 @@ async function pullSettings() {
   if (!S.accountId) return;
   try {
     const remote = await account.loadSettings(S.accountId);
-    const sites = [...new Set([...(remote.sites || []), ...S.looseSites])];
-    const repos = [...new Set([...(remote.repos || []), ...S.looseRepos])];
-    const data = [...(remote.data || [])];
-    for (const d of S.data) if (!data.some((x) => x.ref === d.ref)) data.push(d);
-    const wires = [...(remote.wires || [])];
-    for (const w of S.wires) if (!wires.some((x) => x.from === w.from && x.to === w.to)) wires.push(w);
-    const ai = [...(remote.ai || [])];
-    for (const a of S.ai) if (!ai.some((x) => x.id === a.id)) ai.push(a);
-    const more = sites.length !== (remote.sites || []).length || repos.length !== (remote.repos || []).length
-      || data.length !== (remote.data || []).length || wires.length !== (remote.wires || []).length || ai.length !== (remote.ai || []).length;
-    S.looseSites = sites;
-    S.looseRepos = repos;
-    S.data = data;
-    S.wires = wires;
-    S.ai = ai;
-    S.sizes = { ...S.sizes, ...(remote.sizes || {}) };
-    if (more) saveSites(); else changed();
+    // What this browser and the account last agreed on, so a block removed on one device
+    // is removed here too instead of coming back.
+    // (An account with nothing saved yet has agreed on nothing.)
+    const base = Object.keys(remote).length ? store.json(own(SYNCED_KEY), null) : null;
+    const same = (x) => x;
+    const sizes = (o) => Object.entries(o || {}).map(([id, size]) => ({ id, size }));
+    S.looseSites = merge(base?.sites, S.looseSites, remote.sites || [], same);
+    S.looseRepos = merge(base?.repos, S.looseRepos, remote.repos || [], same);
+    S.data = merge(base?.data, S.data, remote.data || [], (d) => d.ref);
+    S.wires = merge(base?.wires, S.wires, remote.wires || [], (w) => `${w.from} ${w.to}`);
+    S.ai = merge(base?.ai, S.ai, remote.ai || [], (a) => a.id);
+    S.sizes = Object.fromEntries(merge(base && sizes(base.sizes), sizes(S.sizes), sizes(remote.sizes), (x) => x.id).map((x) => [x.id, x.size]));
+    S.builders = Object.fromEntries(merge(base && sizes(base.builders), sizes(S.builders), sizes(remote.builders), (x) => x.id).map((x) => [x.id, x.size]));
+    setSaid(S.builders);
+    const now = JSON.stringify(settings());
+    const theirs = JSON.stringify({ sites: remote.sites || [], repos: remote.repos || [], data: remote.data || [], wires: remote.wires || [], sizes: remote.sizes || {}, ai: remote.ai || [], builders: remote.builders || {} });
+    if (now !== theirs) saveSites(); // saved here and sent; agreed once the account has it
+    else { saveLocal(); store.set(own(SYNCED_KEY), now); }
   } catch (err) {
     console.warn("Couldn't load settings", err);
   }
@@ -185,12 +243,18 @@ async function pullSettings() {
 
 export const isConnectedSite = (url) => [...S.projects.values()].some((p) => p.config.framerUrl === url);
 
-export function addSite(v) {
-  const url = normalizeFramerUrl(v);
-  if (!isConnectedSite(url) && !S.looseSites.includes(url)) { S.looseSites.push(url); saveSites(); }
+/** Put a published site on the canvas. builder: what it was made with ("framer", "webflow", "wordpress"). */
+export function addSite(v, builder = "framer") {
+  const url = normalizeSiteUrl(v, builder);
+  if (!isConnectedSite(url) && !S.looseSites.includes(url)) {
+    S.looseSites.push(url);
+    // Only what the address doesn't already say is kept.
+    if (builder !== "framer" && guessBuilder(url) !== builder) S.builders[url] = builder; else delete S.builders[url];
+    saveSites();
+  }
   return url;
 }
-export function removeSite(url) { S.looseSites = S.looseSites.filter((u) => u !== url); saveSites(); }
+export function removeSite(url) { S.looseSites = S.looseSites.filter((u) => u !== url); delete S.builders[url]; saveSites(); }
 export function addRepoSource(full) {
   if (!S.looseRepos.includes(full) && !allLinks().some((l) => l.repo === full)) { S.looseRepos.push(full); saveSites(); }
 }
@@ -262,12 +326,16 @@ export async function scan() {
   changed();
   const repos = [];
   for (let page = 1; page <= 5; page++) {
-    const batch = await gh(`/user/repos?per_page=100&page=${page}&sort=pushed&affiliation=owner,collaborator`);
+    const batch = await gh(`/user/repos?per_page=100&page=${page}&sort=pushed&affiliation=owner,collaborator,organization_member`);
     repos.push(...batch);
     if (batch.length < 100) break;
   }
   S.allRepos = repos.filter((r) => r.permissions?.push);
   changed();
+  // Only what this scan looked at can be judged gone. A connection made while it ran, or
+  // one in a repository the list doesn't reach, is asked about on its own below.
+  const before = new Set(S.projects.keys()), beforeLinks = new Set(S.linkRepos.keys());
+  const listed = new Set(repos.map((r) => r.full_name));
   const found = new Set(), foundLinks = new Set();
   let i = 0;
   await Promise.all(Array.from({ length: 8 }, async () => {
@@ -294,8 +362,18 @@ export async function scan() {
       }
     }
   }));
-  for (const full of [...S.projects.keys()]) if (!found.has(full)) S.projects.delete(full);
-  for (const full of [...S.linkRepos.keys()]) if (!foundLinks.has(full)) S.linkRepos.delete(full);
+  // A repository the list left out (past its end, or shared another way): gone only when
+  // GitHub says its files are.
+  await Promise.all([...new Set([...before, ...beforeLinks])].filter((full) => !listed.has(full)).map(async (full) => {
+    const names = await topLevel(full).catch(() => null);
+    if (!names) { found.add(full); foundLinks.add(full); return; }
+    const [config, links] = await Promise.all([readConfig(full, names).catch(() => undefined), readLinks(full, undefined, names).catch(() => undefined)]);
+    if (config === undefined || config?.framerUrl) found.add(full);
+    if (config?.framerUrl && S.projects.has(full)) S.projects.get(full).config = config;
+    if (links === undefined || links?.pull.length || links?.push.length) foundLinks.add(full);
+  }));
+  for (const full of before) if (!found.has(full)) S.projects.delete(full);
+  for (const full of beforeLinks) if (!foundLinks.has(full)) S.linkRepos.delete(full);
   saveCache();
   S.scanning = false;
   S.scanned = true;
@@ -336,11 +414,12 @@ function celebrate(p, before) {
   else if (was.source === "busy" && now.branch === "yes") say(`${name}: new publish found, exporting it now`, "busy");
 }
 
-export async function refreshProject(full) {
+/** light: the regular look, which reads only what changes by itself (runs and deploys). */
+export async function refreshProject(full, light = false) {
   const p = S.projects.get(full);
   if (!p) return;
   const before = p.loaded ? { ...p } : null;
-  try { await loadStatus(p); } catch (err) { console.warn(full, err); }
+  try { await loadStatus(p, { light: light === true }); } catch (err) { console.warn(full, err); }
   if (!document.hidden) celebrate(p, before);
   changed();
   schedulePoll();
@@ -354,15 +433,30 @@ export async function refreshLinks(full) {
   schedulePoll();
 }
 
-export function refreshAll() {
-  return Promise.all([...[...S.projects.keys()].map(refreshProject), ...[...S.linkRepos.keys()].map(refreshLinks)]);
+export function refreshAll(light = false) {
+  lastAll = Date.now();
+  if (light !== true) lastFull = lastAll;
+  return Promise.all([...[...S.projects.keys()].map((full) => refreshProject(full, light === true)), ...[...S.linkRepos.keys()].map(refreshLinks)]);
 }
 
-let pollTimer;
+// GitHub allows 5,000 requests an hour. Everything is looked at every 30 seconds, less
+// often past five connections so the total stays near 1,200 an hour however many there
+// are; only what is running right now is looked at every 4 seconds.
+const isRunning = (p) => p.runs?.[0] && p.runs[0].status !== "completed";
+const idleEvery = () => Math.max(30000, (S.projects.size + S.linkRepos.size) * 6000);
+let pollTimer, lastAll = 0, lastFull = 0;
 function schedulePoll() {
   clearTimeout(pollTimer);
-  const running = [...S.projects.values(), ...S.linkRepos.values()].some((p) => p.runs?.[0] && p.runs[0].status !== "completed");
-  pollTimer = setTimeout(() => (document.visibilityState === "visible" ? refreshAll() : schedulePoll()), running ? 4000 : 30000);
+  const running = [...S.projects.values()].filter(isRunning), copying = [...S.linkRepos.values()].filter(isRunning);
+  const busy = running.length + copying.length > 0;
+  pollTimer = setTimeout(() => {
+    if (document.visibilityState !== "visible") return schedulePoll();
+    // Settings that only change by hand (Pages, the workflow being paused) every 5 minutes.
+    if (Date.now() - lastAll >= idleEvery() - 1000) return refreshAll(Date.now() - lastFull < 300000);
+    for (const p of running) refreshProject(p.full, true);
+    for (const d of copying) refreshLinks(d.full);
+    schedulePoll();
+  }, busy ? 4000 : Math.max(1000, idleEvery() - (Date.now() - lastAll)));
 }
 
 /** After starting a run, look until it shows up. */
@@ -375,7 +469,12 @@ async function waitForRun(fulls, refresh, before) {
 }
 
 /** Sync now (force) or check for a new publish, for one or more connections. */
+const starting = new Set();
 export async function sync(fulls, force = true) {
+  // One press, one run: a second press while the first is still starting does nothing.
+  fulls = fulls.filter((f) => !starting.has(f));
+  if (!fulls.length) return;
+  for (const f of fulls) starting.add(f);
   const before = new Map(fulls.map((f) => [f, S.projects.get(f)?.runs?.[0]?.id]));
   try {
     await Promise.all(fulls.map((f) => dispatch(S.projects.get(f), force)));
@@ -383,6 +482,8 @@ export async function sync(fulls, force = true) {
     await waitForRun(fulls, refreshProject, before);
   } catch (err) {
     say(`Couldn't start a ${force ? "sync" : "check"}: ${friendly(err)}`, "err");
+  } finally {
+    for (const f of fulls) starting.delete(f);
   }
 }
 

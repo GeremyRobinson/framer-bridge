@@ -112,9 +112,13 @@ async function tree(node) {
   return out;
 }
 
-const attempt = async (what, fn) => {
+// Reads the saved copy is not whole without: pages, components, CMS and code.
+// When one of them fails nothing is written, so the last good copy stays.
+const missing = [];
+const attempt = async (what, fn, needed = false) => {
   try { return await fn(); } catch (err) {
     failures.push(`${what}: ${err?.message || err}`);
+    if (needed) missing.push(failures.at(-1));
     return null;
   }
 };
@@ -133,27 +137,27 @@ try {
   const publish = await attempt("publish info", () => api.getPublishInfo());
 
   for (const [kind, type] of [["pages", "WebPageNode"], ["design", "DesignPageNode"], ["components", "ComponentNode"]]) {
-    const nodes = (await attempt(kind, () => api.getNodesWithType(type))) || [];
+    const nodes = (await attempt(kind, () => api.getNodesWithType(type), true)) || [];
     const used = new Set();
     for (const node of nodes) {
       let name = slug(node.path === "/" ? "index" : node.path || node.name, node.id);
       while (used.has(name)) name += "-" + node.id.slice(0, 4);
       used.add(name);
-      const t = await attempt(`${kind} ${name}`, () => tree(node));
+      const t = await attempt(`${kind} ${name}`, () => tree(node), true);
       if (t) files.set(`${kind}/${name}.json`, JSON.stringify(t, null, 2));
     }
     console.error(`${nodes.length} ${kind}`);
   }
 
-  const collections = (await attempt("cms", () => api.getCollections())) || [];
+  const collections = (await attempt("cms", () => api.getCollections(), true)) || [];
   for (const c of collections) {
-    const fields = await attempt(`cms ${c.name} fields`, () => c.getFields());
-    const items = await attempt(`cms ${c.name} items`, () => c.getItems());
+    const fields = await attempt(`cms ${c.name} fields`, () => c.getFields(), true);
+    const items = await attempt(`cms ${c.name} items`, () => c.getItems(), true);
     files.set(`cms/${slug(c.name, c.id)}.json`, JSON.stringify({ ...plain(c), fields: plain(fields || []), items: plain(items || []) }, null, 2));
   }
   console.error(`${collections.length} CMS collections`);
 
-  const code = (await attempt("code files", () => api.getCodeFiles())) || [];
+  const code = (await attempt("code files", () => api.getCodeFiles(), true)) || [];
   for (const f of code) files.set(`code/${f.path.replace(/^\/+/, "")}`, f.content);
   console.error(`${code.length} code files`);
 
@@ -175,6 +179,11 @@ try {
   files.set("project.json", JSON.stringify({ project: plain(info), publish: plain(publish), nodes: nodeCount, savedAt: new Date().toISOString() }, null, 2));
 } finally {
   await api.disconnect?.();
+}
+
+if (missing.length) {
+  console.error(`The project could not be read in full, so nothing is saved and the last copy is kept:\n  ${missing.join("\n  ")}`);
+  process.exit(1);
 }
 
 // Images: download every asset the data points at and use the local copy.

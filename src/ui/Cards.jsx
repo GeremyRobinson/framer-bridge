@@ -12,6 +12,7 @@ import { runTitle, runSecs, runState, week } from "../lib/ai.js";
 import { short, host, secs, clock, nextCheck } from "../lib/format.js";
 import { Card, Compact, CardFig, Insets, Inset, LastRun, Chart, Meter, Ic } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
+import { BUILDERS } from "../lib/builders.js";
 
 /** "30m ago", "Just now", or "–". */
 const agoW = (iso) => { const s = short(iso); return s === "–" ? "–" : s === "now" ? "Just now" : `${s} ago`; };
@@ -20,6 +21,7 @@ const minsSecs = (s) => clock(s || 0).replace(/^0(?=\d)/, "");
 const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
 const AXIS = [`${DAYS} days ago`, "Today"];
 
+/** A published site, whichever builder made it. */
 function framerFace(b) {
   const p = b.projects.map((f) => S.projects.get(f)).find((x) => x?.report) || S.projects.get(b.projects[0]);
   const r = p && pub(p.report);
@@ -28,8 +30,8 @@ function framerFace(b) {
     body: (
       <Insets>
         <Inset rows={[["Site", host(b.url)]]} />
-        {b.size !== "s" && p?.report && <Inset rows={[["Pages", String(p.report.pages.length)], ["CMS collections", String(r?.cmsCollections ?? 0)]]} />}
-        <Inset rows={[["Last publish", r?.publishedAt ? agoW(r.publishedAt) : b.loose ? "Not exported" : "–"]]} />
+        {b.size !== "s" && p?.report && <Inset rows={[["Pages", String(p.report.pages.length)], b.type === "framer" ? ["CMS collections", String(r?.cmsCollections ?? 0)] : ["Files", String(p.report.files)]]} />}
+        <Inset rows={[[BUILDERS[b.type].last, r?.publishedAt ? agoW(r.publishedAt) : b.loose ? "Not exported" : "–"]]} />
       </Insets>
     ),
   };
@@ -139,7 +141,7 @@ function claudeFace(b) {
   };
 }
 
-const FACES = { claude: claudeFace, framer: framerFace, pages: hostFace, vercel: hostFace, supabase: supabaseFace };
+const FACES = { claude: claudeFace, framer: framerFace, webflow: framerFace, wordpress: framerFace, pages: hostFace, vercel: hostFace, supabase: supabaseFace };
 
 /**
  * The card for block b. sel: selected (its panel is open). extra: the canvas's classes

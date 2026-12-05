@@ -42,9 +42,10 @@ export function createMock() {
   let listed = true;
   const become = (login) => { user.login = login; listed = false; };
   const repo = (name, o = {}) => ({
-    full: `tester/${name}`, private: !!o.private, default_branch: "main", files: o.files || { "README.md": "# " + name + "\n".repeat(80) },
+    // owner: an organisation's repository, listed only when its members' are asked for.
+    full: `${o.owner || "tester"}/${name}`, org: !!o.owner, unlisted: !!o.unlisted, private: !!o.private, default_branch: o.branch || "main", files: o.files || { "README.md": "# " + name + "\n".repeat(80) },
     workflows: o.workflows || {}, secrets: new Set(o.secrets || []), pages: o.pages || null, deployments: o.deployments || [], statuses: o.statuses || [],
-    commits: [], created_at: iso(o.age || 1000), branches: ["main", ...(o.branches || [])], homepage: o.homepage || "",
+    commits: [], created_at: iso(o.age || 1000), branches: [o.branch || "main", ...(o.branches || [])], homepage: o.homepage || "",
     // What the island's sections read: the history, open pull requests and issues, people.
     history: o.history || [
       { sha: "a1b2c3d4e5", message: "Update copy on the about page\n\nLonger body", login: "tester", minAgo: 120 },
@@ -128,7 +129,13 @@ export function createMock() {
     "https://sahko.vercel.app/": { pages: Array(6).fill("/"), files: 88, mode: "static", exportedAt: iso(60), publish: { publishedAt: iso(1500), build: "a90e3d", cmsCollections: 0 } },
     "https://tester.github.io/studio/": { pages: Array(9).fill("/"), files: 140, mode: "static", exportedAt: iso(300), publish: { publishedAt: iso(12), build: "7c11b0", cmsCollections: 1 } },
   };
-  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [], vercel: [], reruns: [], invites: [], cancelled: [], redeploys: [] };
+  const log = { dispatches: [], commits: [], secrets: [], created: [], pagesPut: [], workflowState: [], supabase: [], vercel: [], reruns: [], invites: [], cancelled: [], redeploys: [], renamed: [], requests: 0 };
+  // Switches a test can flip. outage(method, path): a status to answer with instead (GitHub
+  // down, or its hourly limit used up), or nothing to answer as usual. newBranch: the branch
+  // an account starts new repositories on. rerunsRestart: running a run again really starts
+  // it again, under the same id with the next attempt, as GitHub does.
+  // slow(method, path): milliseconds to wait before answering.
+  const opts = { outage: null, newBranch: "main", rerunsRestart: false, slow: null };
   const WF_NAMES = { "sync.yml": "Sync", "pull.yml": "Copy linked folders", "ci.yml": "CI", "notify.yml": "Tell linked repositories" };
   const trees = new Map();
 
@@ -157,12 +164,18 @@ export function createMock() {
   function handle(method, url, body) {
     const u = new URL(url);
     const path = u.pathname;
+    log.requests++;
+    const out = opts.outage?.(method, path);
+    if (out) return json(out, { message: out === 403 ? "API rate limit exceeded" : "Server Error" });
     if (path === "/user") return json(200, user);
-    if (path === "/user/repos" && method === "GET") return json(200, listed && (u.searchParams.get("page") === "1" || !u.searchParams.get("page")) ? [...repos.values()].map(repoJson) : []);
+    if (path === "/user/repos" && method === "GET") {
+      const members = (u.searchParams.get("affiliation") || "owner,collaborator,organization_member").includes("organization_member");
+      return json(200, listed && (u.searchParams.get("page") === "1" || !u.searchParams.get("page")) ? [...repos.values()].filter((r) => !r.unlisted && (!r.org || members)).map(repoJson) : []);
+    }
     if (path === "/user/repos" && method === "POST") {
       const full = `tester/${body.name}`;
       if (repos.has(full)) return json(422, { message: "name already exists on this account" });
-      const r = repo(body.name, { private: body.private, age: 0 });
+      const r = repo(body.name, { private: body.private, age: 0, branch: opts.newBranch });
       r.files = { "README.md": `# ${body.name}\n` };
       repos.set(full, r);
       log.created.push(full);
@@ -188,6 +201,14 @@ export function createMock() {
       return json(200, { content: b64(r.files[p]), size: r.files[p].length });
     }
     if (rest === "/branches") return json(200, r.branches.map((name) => ({ name })));
+    if ((x = rest.match(/^\/branches\/([^/]+)\/rename$/)) && method === "POST") {
+      const from = decodeURIComponent(x[1]);
+      if (!r.branches.includes(from)) return notFound();
+      r.branches = r.branches.map((b) => (b === from ? body.new_name : b));
+      if (r.default_branch === from) r.default_branch = body.new_name;
+      log.renamed.push({ repo: r.full, from, to: body.new_name });
+      return json(201, { name: body.new_name });
+    }
     if ((x = rest.match(/^\/actions\/workflows\/([^/]+)(\/.*)?$/))) {
       const wf = r.workflows[x[1]];
       const sub = x[2] || "";
@@ -200,7 +221,10 @@ export function createMock() {
       }
       if (sub === "/disable" || sub === "/enable") { if (wf) wf.state = sub === "/disable" ? "disabled_manually" : "active"; log.workflowState.push({ repo: r.full, state: sub.slice(1) }); return json(204); }
       if (!wf) return notFound();
-      if (sub.startsWith("/runs")) return json(200, { workflow_runs: wf.runs });
+      if (sub.startsWith("/runs")) {
+        const per = +(u.searchParams.get("per_page") || 30), pg = +(u.searchParams.get("page") || 1);
+        return json(200, { workflow_runs: wf.runs.slice((pg - 1) * per, pg * per) });
+      }
       return json(200, { state: wf.state });
     }
     // Every workflow's runs, newest first, and running one again.
@@ -208,7 +232,19 @@ export function createMock() {
       const all = Object.entries(r.workflows).flatMap(([f, w]) => w.runs.map((x) => ({ ...x, name: WF_NAMES[f] || f, display_title: x.event === "push" ? "Update copy on the about page" : WF_NAMES[f] || f, head_branch: "main" })));
       return json(200, { workflow_runs: all.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) });
     }
-    if ((x = rest.match(/^\/actions\/runs\/(\d+)\/rerun$/)) && method === "POST") { log.reruns.push({ repo: r.full, id: +x[1] }); return json(201, {}); }
+    if ((x = rest.match(/^\/actions\/runs\/(\d+)\/rerun$/)) && method === "POST") {
+      log.reruns.push({ repo: r.full, id: +x[1] });
+      if (opts.rerunsRestart) {
+        for (const w of Object.values(r.workflows)) {
+          const old = w.runs.find((y) => String(y.id) === x[1]);
+          if (!old) continue;
+          const again = run(old.event, 0, "running");
+          Object.assign(old, { status: "in_progress", conclusion: null, run_attempt: (old.run_attempt || 1) + 1, run_started_at: again.run.run_started_at, updated_at: again.run.updated_at });
+          w.jobs[old.id] = again.jobs;
+        }
+      }
+      return json(201, {});
+    }
     if ((x = rest.match(/^\/actions\/runs\/(\d+)\/jobs$/))) {
       for (const w of Object.values(r.workflows)) if (w.jobs[x[1]]) return json(200, { jobs: w.jobs[x[1]] });
       return json(200, { jobs: [] });
@@ -252,7 +288,7 @@ export function createMock() {
     }
     if ((x = rest.match(/^\/invitations\/(\d+)$/)) && method === "DELETE") { r.invites = r.invites.filter((i) => String(i.id) !== x[1]); log.cancelled.push({ repo: r.full, id: +x[1] }); return json(204); }
     if (rest.startsWith("/commits")) return json(200, [{ html_url: "https://github.com/c/1", commit: { committer: { date: iso(50) } } }]);
-    if ((x = rest.match(/^\/git\/ref\/heads\/(.+)$/))) return json(200, { object: { sha: `head-${r.commits.length}` } });
+    if ((x = rest.match(/^\/git\/ref\/heads\/(.+)$/))) return r.branches.includes(decodeURIComponent(x[1])) ? json(200, { object: { sha: `head-${r.commits.length}` } }) : notFound();
     if ((x = rest.match(/^\/git\/commits\/(.+)$/)) && method === "GET") return json(200, { sha: x[1], tree: { sha: "tree-" + x[1] } });
     if (rest === "/git/trees" && method === "POST") {
       const sha = `t${seq++}`;
@@ -261,7 +297,9 @@ export function createMock() {
     }
     if (rest === "/git/commits" && method === "POST") { const sha = `c${seq++}`; trees.set(sha, { tree: body.tree, message: body.message }); return json(201, { sha }); }
     if ((x = rest.match(/^\/git\/refs\/heads\/(.+)$/)) && method === "PATCH") {
+      if (!r.branches.includes(decodeURIComponent(x[1]))) return notFound();
       const c = trees.get(body.sha);
+      (r.pushedTo ||= []).push(decodeURIComponent(x[1]));
       applyCommit(r, trees.get(c.tree), c.message);
       return json(200, {});
     }
@@ -272,6 +310,8 @@ export function createMock() {
     await context.route("https://api.github.com/**", async (route) => {
       const req = route.request();
       const body = req.postData() ? JSON.parse(req.postData()) : undefined;
+      const ms = opts.slow?.(req.method(), new URL(req.url()).pathname);
+      if (ms) await new Promise((r) => setTimeout(r, ms));
       await route.fulfill(handle(req.method(), req.url(), body));
     });
     // The live sites: their export reports, and anything else answers 200.
@@ -302,7 +342,8 @@ export function createMock() {
       if (!p) return reply(400, { message: "Which project?" });
       if (supa.down) return reply(502, { message: "Supabase didn't answer" });
       if (op === "health") return reply(200, { status: p.status, name: p.name, region: p.region, services: ["db", "auth", "realtime", "rest", "storage"].map((name) => ({ name, healthy: true, status: "ACTIVE_HEALTHY" })) });
-      if (op === "usage") return reply(200, p.usage);
+      // A paused project's database can't say what it's used for.
+      if (op === "usage") return p.usage ? reply(200, p.usage) : reply(502, { message: "Supabase couldn't run the query" });
       if (op === "tables") return reply(200, p.tables || []);
       if (op === "jobs") return reply(200, p.jobs || []);
       if (op === "functions") return reply(200, p.functions || { db: [], edge: [] });
@@ -314,10 +355,17 @@ export function createMock() {
       const u = new URL(route.request().url());
       const reply = (status, body) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
       log.vercel.push(u.pathname);
+      if (route.request().method() !== "OPTIONS") (log.vercelCalls ||= []).push(`${route.request().method()} ${u.pathname}`);
       let m;
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, DELETE" } });
       if (route.request().headers().authorization !== `Bearer ${vercel.token}`) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
-      if (u.pathname === "/v2/user") return reply(200, { user: { username: "tester", defaultTeamId: null } });
+      // Who you are is only ever read: Vercel refuses anything else on it.
+      if (u.pathname === "/v2/user") return route.request().method() === "GET" ? reply(200, { user: { username: "tester", defaultTeamId: null } }) : reply(405, { error: { code: "method_not_allowed", message: "Method not allowed" } });
+      if ((m = u.pathname.match(/^\/v10\/projects\/([^/]+)\/domains$/)) && route.request().method() === "POST") {
+        const b = JSON.parse(route.request().postData() || "{}");
+        (vercel.added ||= []).push({ project: m[1], name: b.name });
+        return reply(200, { name: b.name, verified: false });
+      }
       if (u.pathname === "/v9/projects") return reply(200, { projects: vercel.projects, pagination: { count: vercel.projects.length } });
       // A domain's records on Vercel, and a project's domains (none added there yet).
       if (/^\/v6\/domains\/[^/]+\/config$/.test(u.pathname)) return reply(200, { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ["76.76.21.21"] }], recommendedCNAME: [{ rank: 1, value: "cname.vercel-dns.com." }] });
@@ -351,5 +399,15 @@ export function createMock() {
         usage: { users: 1, anon: 0, active7: 1, new7: 0, daily: Array(14).fill(1), providers: ["github"], dbBytes: 11e6, tables: 1, functions: 0, realtime: 0, buckets: 0, cron: false, jobs: null, edge: 0 } },
     ],
   };
-  return { repos, log, install, supa, vercel, become };
+  /** Finish a run that is going, as the outcome says. */
+  const finish = (full, id, outcome) => {
+    for (const w of Object.values(repos.get(full).workflows)) {
+      const old = w.runs.find((y) => y.id === id);
+      if (!old) continue;
+      const done = run(old.event, 1, outcome);
+      Object.assign(old, { status: done.run.status, conclusion: done.run.conclusion, updated_at: iso(0) });
+      w.jobs[id] = done.jobs;
+    }
+  };
+  return { repos, repo, reports, log, install, supa, vercel, become, opts, finish, run, runsOf };
 }

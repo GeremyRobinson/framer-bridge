@@ -2,7 +2,7 @@
 // commits its workflow and seals its key there), its settings, its runs, and making a new
 // one from the bar.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { S, say } from "../lib/bridge.js";
 import { friendly } from "../lib/github.js";
 import { rerun } from "../lib/systems.js";
@@ -30,11 +30,14 @@ function KeyField({ value, onChange, a, optional }) {
 function ReposSection({ b, ui }) {
   const a = b.acc, d = b.d;
   const [full, setFull] = useState(ui?.aiRepo || "");
+  // Its cable dropped on another repository while this is open: that one is picked.
+  useEffect(() => { if (ui?.aiRepo) setFull(ui.aiRepo); }, [ui?.aiRepo]);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState("");
   const have = d?.repos?.find((r) => r.full === full);
   const go = async (what, f) => {
+    if (busy) return;
     setErr(""); setBusy(what);
     try { await f(); } catch (e) { setErr(friendly(e)); }
     setBusy(null);
@@ -84,6 +87,7 @@ function SettingsSection({ b }) {
   const [err, setErr] = useState("");
   const clash = S.ai.find((o) => o.id !== a.id && o.trigger.toLowerCase() === trigger.trim().toLowerCase());
   const save = async () => {
+    if (busy) return;
     setErr("");
     if (!okTrigger(trigger.trim())) return setErr("A phrase is @ and a name, like @claude-pro.");
     if (clash) return setErr(`${clash.name} already answers ${clash.trigger}.`);

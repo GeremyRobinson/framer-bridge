@@ -13,9 +13,9 @@ let layerId = 0;
 /**
  * viewKey: changes when the view changes (a crossfade). width: "fit" for the resting
  * pill (as wide as its content, up to maxWidth), or a number. center: sit in the middle
- * of the window (the sign-in).
+ * of the window (the sign-in). toast: a line shown over an opened view's foot.
  */
-export function Island({ viewKey, width, children, center }) {
+export function Island({ viewKey, width, children, center, toast }) {
   const [layers, setLayers] = useState(() => [{ id: ++layerId, key: viewKey, node: null, state: "in" }]);
   const [size, setSize] = useState({ w: 320, h: 40 });
   const cur = useRef(null);
@@ -65,7 +65,7 @@ export function Island({ viewKey, width, children, center }) {
   return (
     // It clips what it shows, and never scrolls: focusing something below its edge while
     // it springs open would otherwise slide the view up under the head.
-    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px` }}
+    <div className={`island${open ? " open" : ""}${center ? " center" : ""}`} style={{ width: size.w, height: size.h, "--max-h": `${MAX_H()}px`, "--isl-w": `${size.w}px` }}
       onScroll={(e) => { const el = e.currentTarget; if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }}>
       {layers.map((l) => {
         const isCur = l.state !== "out";
@@ -78,6 +78,7 @@ export function Island({ viewKey, width, children, center }) {
           </div>
         );
       })}
+      {toast}
     </div>
   );
 }
