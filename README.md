@@ -11,7 +11,7 @@ folders between repositories.
 
 1. Sign in with GitHub (through Supabase, see `src/lib/account.js`), or paste a GitHub
    token with the `repo` and `workflow` scopes. Either way the GitHub token
-   stays in your browser; the app has no server and talks to GitHub directly.
+   stays in your browser, and the app talks to GitHub directly from there.
    Signed in with GitHub, your sites are saved per user in Supabase
    (`supabase/schema.sql`, one row per user behind row-level security), so
    they follow you to every device.
@@ -117,7 +117,7 @@ Each custom domain is a block after the site's GitHub Pages or Vercel block: dra
 
 Bridge never changes DNS records itself. Only the web records it shows need to change; email records (MX, SPF, DKIM, DMARC) stay as they are. Once every domain is green, remove the domain from the site in Framer.
 
-On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom domain. On Vercel the domains are saved to `.site.json`; to attach them to the Vercel project from Bridge, connect Vercel in Connections with a Vercel token (it is kept in this browser only). Without one, add them in the Vercel project's Domains settings.
+On GitHub Pages the domain is saved to `.site.json` and set as the Pages custom domain. On Vercel the domains are saved to `.site.json`; to attach them to the Vercel project from Bridge, connect Vercel in Connections (with a click, or a Vercel token; either is kept in this browser only). Without that, add them in the Vercel project's Domains settings.
 
 ## Linking repositories
 
@@ -201,10 +201,11 @@ add its Supabase project. Supabase blocks show what the project is used for (the
 database and how full it is, sign-in, live updates, scheduled jobs, functions,
 storage) and are checked every minute. When one stops answering, its port turns red,
 the app it feeds and that app's address are marked partly up, and the block says what
-stops, in a line you write. Supabase needs an access token from
-supabase.com/dashboard/account/tokens, kept in the browser. Its account API only
-answers its own website, so Bridge asks through its one server function,
-`api/supabase.js` on Vercel, which passes the token along for a fixed set of
+stops, in a line you write. Supabase is connected with a click (see
+[Connecting Vercel and Supabase](#connecting-vercel-and-supabase)) or with an access
+token from supabase.com/dashboard/account/tokens; either is kept in the browser. Its
+account API only answers its own website, so Bridge asks through a server function,
+`api/supabase.js` on Vercel, which passes the access along for a fixed set of
 read-only calls and keeps nothing: projects, health, usage, and for its panel's
 sections tables, jobs, functions (database and edge) and storage buckets. Every query
 is fixed in the function; nothing from the request reaches SQL.
@@ -243,8 +244,8 @@ Escape goes back, then closes. A section's buttons sit at the panel's foot.
 - People: who can push, who's invited (Cancel), and Invite a GitHub username with push
   access; they get an email from GitHub to accept. Only an admin can do this; Bridge
   says so plainly.
-- GitHub Pages and Vercel: Deploys (with a Vercel token, Vercel's own, with Redeploy for
-  the latest production deploy), Domains, Settings (with a Vercel token: environment
+- GitHub Pages and Vercel: Deploys (with Vercel connected, Vercel's own, with Redeploy for
+  the latest production deploy), Domains, Settings (with Vercel connected: environment
   variable names and where they apply, never their values), Data, On the canvas.
 - A domain: Records, Checks (DNS, HTTPS, where DNS is managed, when it was checked), On
   the canvas.
@@ -288,7 +289,7 @@ The bar at the top, the island, is for status, search and adding:
   the middle of the screen, and the island asks what it is: Framer site, Webflow
   site, WordPress site, GitHub repository, Vercel, Supabase or Claude. Then it only asks what it must (which repository,
   which Supabase project, which address).
-- **Vercel**: with a Vercel token saved (Connections), it lists your Vercel projects;
+- **Vercel**: with Vercel connected (Connections), it lists your Vercel projects;
   picking one adds its GitHub repository, and its Vercel block comes with it from the
   deploys GitHub records. Without a token, pick the repository instead; Bridge says
   plainly when it finds no Vercel deploys for it. A project already on the canvas opens
@@ -305,6 +306,85 @@ A site's repository's Sync section shows four steps:
 
 Green is done, pulsing amber is working, grey is nothing to do, red needs attention.
 A failed export never replaces the live site: the last good version stays up.
+
+## Connecting Vercel and Supabase
+
+Both can be connected with a click or with a pasted access token. With a click, the
+person is sent to the service, allows Bridge there, and comes back connected: there is
+no token to create or paste. Bridge offers the click wherever it would ask for a token
+(the welcome step, Connections, adding a Vercel or Supabase block), with **Use a token
+instead** beside it.
+
+How a click works:
+
+1. Bridge sends the person to the service: Supabase's page that asks them to allow
+   Bridge, or Vercel's page that adds Bridge's integration to an account or team.
+2. The service sends them back to `/connected` (`connected.html`) with a one-time code.
+3. Both services only swap a code for access when asked with a secret, and a secret
+   can't live in a browser. Bridge's second server function, `api/connect.js` on
+   Vercel, does the swap and hands the access straight back to the browser that asked.
+   It keeps nothing and writes nothing down.
+4. The access is kept in the browser, where a pasted token would be, together with what
+   renews it. Access from both services runs out (Vercel's after an hour), and Bridge
+   renews it through the same function just before, so a connection stays connected
+   until it's forgotten in Connections or removed at the service.
+
+What keeps it safe:
+
+- A code is only used when it comes back with the one-time state this browser sent, and
+  Supabase's also needs a proof (PKCE) that only this browser can complete. A code from
+  a link someone else made is refused before it reaches the function. Vercel started
+  from its own side (not from a button in Bridge) asks the person first.
+- The code leaves the address bar as soon as the page opens.
+- The function only answers Bridge's own page, served from the same address.
+- Vercel renews access for an installation's id plus Bridge's secret, and the id alone
+  is no secret. The browser is given the id signed by the function, and only a signed
+  id is renewed, so nobody can ask for another installation's access.
+- What a service says when it refuses is never passed on to the browser.
+
+One promise changes with a click: the access passes through `api/connect.js` on its way
+to the browser. It isn't kept there. With a pasted token, nothing passes through it.
+
+### Setting it up, once
+
+Whoever hosts Bridge does this; people using Bridge never see it. Until it's done the
+buttons don't appear and Bridge asks for tokens, as before. The GitHub Pages copy has no
+server, so it always asks for tokens.
+
+**Supabase**: in the Supabase dashboard, open the organization's settings, then OAuth
+Apps, then Publish OAuth app.
+
+- Redirect URL: `https://<where Bridge is hosted>/connected`
+- Scopes, all read-only: Projects, Database, Edge Functions. Bridge's queries are fixed
+  and read-only (`api/supabase.js`); if a project's use, tables or jobs stay empty after
+  connecting, Supabase wants Database write for running a query, and Bridge still only
+  runs those fixed ones.
+
+**Vercel**: in the team's Integrations, open the Integrations Console and create an
+integration. Vercel asks for what a listing needs: a name and URL slug, a logo, a
+category, a website, documentation, terms and privacy addresses, a short overview and
+at least one image.
+
+- Redirect URL: `https://<where Bridge is hosted>/connected`
+- API scopes: Projects read and write and Domains read and write (a site's domains),
+  Deployments read and write (Redeploy), and read for all project environment variables
+  (their names; Bridge never shows values).
+- Turn on "Issue only short-lived access tokens" if it's offered.
+- Before Vercel lists it in its marketplace, the integration can still be added from
+  Bridge's own Connect button.
+
+**Then**, in the Vercel project that hosts Bridge, add these environment variables and
+redeploy:
+
+| Variable | What it is |
+| --- | --- |
+| `BRIDGE_SUPABASE_CLIENT_ID`, `BRIDGE_SUPABASE_CLIENT_SECRET` | the OAuth app's client id and secret, from Supabase |
+| `BRIDGE_VERCEL_SLUG` | the integration's URL slug |
+| `BRIDGE_VERCEL_CLIENT_ID`, `BRIDGE_VERCEL_CLIENT_SECRET` | the integration's client id and secret, from Vercel |
+
+A service with all of its variables gets its Connect button; the other keeps its token
+field. Changing Vercel's secret ends every Vercel connection made with a click: people
+connect again.
 
 ## Claude accounts
 
@@ -370,7 +450,8 @@ size, so everything inside it is concentric; every row starts with a 40px lead s
 so text always starts at the same place. Every opened view is a `View` (a `Head` that
 stays put, a body that scrolls) built from tiles on a `Grid`, panels, rows and
 `Actions`.
-`api/supabase.js` is the one server function, run by Vercel.
+`api/supabase.js` (Supabase's reads) and `api/connect.js` (Connect Vercel and Connect
+Supabase) are the two server functions, run by Vercel.
 
 ```sh
 npm install
@@ -402,6 +483,8 @@ The other test files each cover one part and run on their own with `node`:
 | `tests/fixes.test.mjs` | situations Bridge once got wrong (GitHub down, a paused Supabase, a failed connect, keyboard use), one scene each |
 | `tests/builders.test.mjs` | Webflow and WordPress in the app: adding, connecting, wording, settings |
 | `tests/tour.test.mjs` | the tour on every screen width: no scene changes size by itself, and the block taken apart keeps its labels |
+| `tests/connect-server.test.mjs` | `api/connect.js` against stand-ins for both services: what it sends, hands back and refuses (no browser) |
+| `tests/connect.test.mjs` | Connect Vercel and Connect Supabase in the app: the trip there and back, renewing, saying no, links that didn't start here |
 
 The browser tests share `tests/harness.mjs`; `ONLY="part of a scene's name"` runs
 just the matching scenes, and a folder given as an argument collects screenshots.

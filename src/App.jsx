@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { S, subscribe, start, changed, addWire, removeWire, say } from "./lib/bridge.js";
 import { loadRepo, loadSupabase, hasSupabaseToken } from "./lib/systems.js";
-import { checkDomain } from "./lib/domains.js";
+import { checkDomain, vercelChanged } from "./lib/domains.js";
+import { loadOffers, justConnected, NAMES, TOKEN_KEYS } from "./lib/connect.js";
 import { graph, domainChecks, meaning } from "./lib/graph.js";
 import { record, undo, redo } from "./lib/undo.js";
 import { loadAccount } from "./lib/ai.js";
@@ -40,6 +41,15 @@ export function App() {
   const g = useMemo(() => graph(), [version]);
 
   useEffect(() => { start(); }, []);
+  // Which of Vercel and Supabase can be connected with a click here; one just connected
+  // (back from its page) is said once; one connected or forgotten in another tab shows here too.
+  useEffect(() => { loadOffers().then(() => changed()); }, []);
+  useEffect(() => { if (S.phase !== "in") return; const s = justConnected(); if (s) say(`${NAMES[s]} connected`); }, [S.phase]);
+  useEffect(() => {
+    const on = (e) => { if (Object.values(TOKEN_KEYS).includes(e.key)) { vercelChanged(); S.supa.clear(); changed(); } };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
   // Domains are checked in the background, so their blocks say whether they point here.
   useEffect(() => {
     for (const b of g.blocks.values()) {

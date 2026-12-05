@@ -7,6 +7,7 @@ import { supa, loadSupabase, hasSupabaseToken } from "../lib/systems.js";
 import { Pick, Note, Err } from "./masters.jsx";
 import { I } from "./icons.jsx";
 import { SupabaseConnect } from "./sections.jsx";
+import { offers } from "../lib/connect.js";
 
 /** Pick one of your Supabase projects for a new block; the one named like the app first. */
 export function SupabasePick({ to, from, nav, g }) {
@@ -19,7 +20,7 @@ export function SupabasePick({ to, from, nav, g }) {
   if (!hasSupabaseToken()) {
     return (
       <>
-        <Note>Bridge reads your Supabase projects with an access token.</Note>
+        <Note>{offers("supabase") ? "Connect Supabase to choose from your projects." : "Bridge reads your Supabase projects with an access token."}</Note>
         <SupabaseConnect onDone={() => { bump((x) => x + 1); load(); }} />
       </>
     );

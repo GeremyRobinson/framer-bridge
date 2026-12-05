@@ -17,8 +17,9 @@ import { Spin, Dot, Btn, Actions, Inline, Group, Rows, Props, PropText, PropValu
 import { I } from "./icons.jsx";
 import { BUILDERS, SITE_TYPES, isSite, sourceName } from "../lib/builders.js";
 import { SupabasePick } from "./systemViews.jsx";
-import { VercelConnect, SupabaseConnect } from "./sections.jsx";
+import { VercelConnect, SupabaseConnect, ConnectButton } from "./sections.jsx";
 import { hasSupabaseToken } from "../lib/systems.js";
+import { offers, connection } from "../lib/connect.js";
 import { Kinds } from "./controls.jsx";
 import { loadRepo } from "../lib/systems.js";
 /** Whether the view is still on screen (a long action can be hidden while it runs). */
@@ -95,7 +96,9 @@ export function Welcome({ nav }) {
   const [, bump] = useState(0);
   const row = (key, title, on, note) => ({
     key, st: on ? "ok" : "", title, note: on ? "Connected" : note,
-    end: on ? undefined : <Inline onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Cancel" : "Connect"}</Inline>,
+    // One click where Bridge's server is set up for it; otherwise the field for a token opens.
+    end: on ? undefined : offers(key) ? <ConnectButton service={key} />
+      : <Inline onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Cancel" : "Connect"}</Inline>,
   });
   return (
     <div className="signin">
@@ -259,7 +262,7 @@ function VercelPick({ g, nav }) {
   useEffect(() => {
     if (!token) return;
     setList(null); setErr("");
-    vercelApi("/v9/projects?limit=100").then((r) => setList(r.projects || []), (e) => { setList([]); setErr(e.status === 401 || e.status === 403 ? "Vercel refused the token. Forget it in Account and paste a new one." : e.message); });
+    vercelApi("/v9/projects?limit=100").then((r) => setList(r.projects || []), (e) => { setList([]); setErr(e.status === 401 || e.status === 403 ? connection("vercel") ? "Vercel no longer accepts the connection. Forget it in Account and connect again." : "Vercel refused the token. Forget it in Account and paste a new one." : e.message); });
   }, [token]);
   const there = (full) => g.blocks.get(`h:${full}`) || g.blocks.get(`r:${full}`);
   const add = async (full, label) => {

@@ -277,6 +277,9 @@ svg { display: block; }
 .p-note.err { color: var(--err); }
 .p-note a { color: inherit; }
 .p-note .btn { margin: 2px 0; }
+/* A line of text to click, in a note (Use a token instead): a link's look, a button's job. */
+.p-note .go { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.p-note .go:hover { color: var(--ink); }
 .p-empty { padding: 12px; border-radius: var(--r-inset); background: var(--inset); color: var(--muted); font-size: var(--t-s); line-height: var(--t-s-lh); text-align: center; }
 /* Actions: buttons side by side, wrapping; the main one last, on the right. */
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -447,6 +450,9 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 .br-acts .btn .ic { margin-left: 0; }
 .br-tour { margin-top: 8px; color: var(--k-host); font-size: var(--t-s); line-height: var(--t-s-lh); text-decoration: none; }
 .br-tour:hover { text-decoration: underline; }
+/* connected.html, where Vercel and Supabase send people back to: the sign-in's card, on its own. */
+.connected { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(320px, calc(100% - 32px)); background: var(--card); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--hair), var(--sh-float); }
+.connected .signin { padding-bottom: 28px; }
 .signin > .p-grp, .signin > .p-note, .signin > .p-rows { width: 100%; text-align: left; }
 .signin > .p-grp { padding: 24px 0 0; }
 .signin > .p-note { padding: 8px 0 0; }

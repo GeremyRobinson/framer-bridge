@@ -4,24 +4,27 @@
 //
 // GitHub tells Bridge about deploys: Vercel and GitHub Pages both record theirs there,
 // so hosting needs no extra login. Supabase does: its account API only answers its own
-// website, so Bridge asks through its one server function (api/supabase.js), passing
-// along the access token kept in this browser.
+// website, so Bridge asks through its server function (api/supabase.js), passing along
+// the access kept in this browser (from Connect Supabase, or a pasted token).
 
 import { S, changed } from "./bridge.js";
 import { gh, b64decode } from "./github.js";
 import { store } from "./store.js";
 import { webUrl } from "./format.js";
+import { TOKEN_KEYS, accessToken, forget } from "./connect.js";
 
-export const SUPA_TOKEN_KEY = "framer-bridge:supabase-token";
+export const SUPA_TOKEN_KEY = TOKEN_KEYS.supabase;
 const PROD = "https://framer-bridge-khaki.vercel.app";
 // The GitHub Pages copy of Bridge has no server, so it asks the Vercel copy's.
 const supaBase = () => (location.hostname.endsWith("github.io") ? PROD : "");
 export const hasSupabaseToken = () => Boolean(store.get(SUPA_TOKEN_KEY));
-export function setSupabaseToken(t) { if (t) store.set(SUPA_TOKEN_KEY, t); else store.del(SUPA_TOKEN_KEY); S.supa.clear(); changed(); }
+/** A pasted token replaces whatever connected Supabase before; null forgets either kind. */
+export function setSupabaseToken(t) { forget("supabase"); if (t) store.set(SUPA_TOKEN_KEY, t); S.supa.clear(); changed(); }
 
 export async function supa(op, ref = "") {
-  const token = store.get(SUPA_TOKEN_KEY);
-  if (!token) throw Object.assign(new Error("Add a Supabase access token."), { status: 401 });
+  // Access from Connect Supabase runs out, and is renewed here first.
+  const token = await accessToken("supabase");
+  if (!token) throw Object.assign(new Error("Connect Supabase first."), { status: 401 });
   const res = await fetch(`${supaBase()}/api/supabase?op=${op}${ref ? `&ref=${ref}` : ""}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error(body?.message || `Bridge's server answered ${res.status}`), { status: res.status });

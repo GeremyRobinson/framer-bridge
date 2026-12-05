@@ -9,6 +9,7 @@ import { dispatch, dispatchPull, updateTools } from "./actions.js";
 import { normalizeSiteUrl } from "./format.js";
 import { setSaid, guessBuilder } from "./builders.js";
 import { store } from "./store.js";
+import { CONNECT_STORE } from "./connect.js";
 import { watchSystems } from "./systems.js";
 
 const TOKEN_KEY = "framer-bridge:token";
@@ -135,7 +136,7 @@ export async function signInWithToken(token) {
 /** Signing out leaves no access behind in this browser: not GitHub's, Vercel's or Supabase's. */
 export async function signOut() {
   await account.signOut();
-  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY, "framer-bridge:supabase-token", "framer-bridge:vercel-token"]) store.del(k);
+  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY, "framer-bridge:supabase-token", "framer-bridge:vercel-token", ...CONNECT_STORE]) store.del(k);
   location.reload();
 }
 

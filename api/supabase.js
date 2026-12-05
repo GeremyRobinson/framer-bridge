@@ -1,6 +1,6 @@
-// Bridge's one server function, on Vercel. Supabase's account API only answers its own
+// Bridge's first server function, on Vercel (the other, api/connect.js, connects accounts). Supabase's account API only answers its own
 // website, so the browser asks here and this asks Supabase, passing along the access
-// token the person pasted into Bridge. It keeps nothing, and does only these reads:
+// the person gave Bridge (Connect Supabase, or a pasted token). It keeps nothing, and does only these reads:
 //   GET /api/supabase?op=projects            your projects and their status
 //   GET /api/supabase?op=health&ref=…        whether each part of a project answers
 //   GET /api/supabase?op=usage&ref=…         what a project is used for, in numbers
@@ -87,7 +87,8 @@ export async function GET(request) {
   const url = new URL(request.url);
   const op = url.searchParams.get("op"), ref = url.searchParams.get("ref") || "";
   const token = request.headers.get("authorization") || "";
-  if (!/^Bearer sbp_[\w-]+$/.test(token)) return reply(request, { message: "Add a Supabase access token (it starts with sbp_)." }, 401);
+  // A pasted access token starts with sbp_; access from Connect Supabase is whatever Supabase issued.
+  if (!/^Bearer [\w.~+\/=-]{20,4096}$/.test(token)) return reply(request, { message: "Connect Supabase, or add an access token." }, 401);
   if (op !== "projects" && !/^[a-z0-9]{20}$/.test(ref)) return reply(request, { message: "Which project?" }, 400);
   try {
     if (op === "projects") {

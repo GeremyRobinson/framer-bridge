@@ -1,5 +1,5 @@
 // Custom domains for a site. Bridge adds a domain on the site's host (GitHub Pages, or
-// the site's Vercel project when a Vercel token is saved in this browser), then shows
+// the site's Vercel project when Vercel is connected in this browser), then shows
 // exactly which records to set where the domain's DNS lives and checks them over
 // DNS-over-HTTPS until each domain points at the site. It never changes DNS itself:
 // registrars like Squarespace have no API for it. Only website records are listed, so
@@ -9,8 +9,9 @@ import { gh, commitFiles, enablePages, configFile, b64decode, CONFIG_PATH, LEGAC
 import { onVercel } from "./status.js";
 import { normalizeDomain } from "./format.js";
 import { store } from "./store.js";
+import { TOKEN_KEYS, accessToken, connection, forget } from "./connect.js";
 
-export const VERCEL_TOKEN_KEY = "framer-bridge:vercel-token";
+export const VERCEL_TOKEN_KEY = TOKEN_KEYS.vercel;
 const PAGES_IPS = ["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153"];
 // Two-part endings a domain can be registered under, so example.co.uk is a root domain:
 // the usual second levels under any two-letter country ending (example.com.sg).
@@ -19,23 +20,28 @@ export const rootDomain = (d) => d.split(".").slice(SECOND_LEVEL.test(d) ? -3 : 
 export const isRoot = (d) => rootDomain(d) === d;
 export const hasVercelToken = () => Boolean(store.get(VERCEL_TOKEN_KEY));
 
-/** Vercel's REST API with the token saved in this browser, in the token's default team. */
+/** Vercel's REST API with the access saved in this browser, in the team it works in. */
 let vercelTeam;
 export function setVercelToken(t) {
-  if (t) store.set(VERCEL_TOKEN_KEY, t); else store.del(VERCEL_TOKEN_KEY);
+  forget("vercel");
+  if (t) store.set(VERCEL_TOKEN_KEY, t);
   vercelTeam = undefined;
 }
+/** Vercel was connected, or forgotten, in another tab: which team it works in is asked again. */
+export const vercelChanged = () => { vercelTeam = undefined; };
 export async function vercelApi(path, { method = "GET", body } = {}) {
-  const token = store.get(VERCEL_TOKEN_KEY);
-  if (!token) throw new Error("No Vercel token saved.");
+  // Access from Connect Vercel lasts an hour, and is renewed here first.
+  const token = await accessToken("vercel");
+  if (!token) throw Object.assign(new Error("Connect Vercel first."), { status: 401 });
   const call = async (url, { method, body }) => {
     const res = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw Object.assign(new Error(data?.error?.message || `Vercel said ${res.status}`), { status: res.status, code: data?.error?.code });
     return data;
   };
-  // Which team the token works in is its own read, whatever the call itself does.
-  vercelTeam ??= (await call("https://api.vercel.com/v2/user", { method: "GET" })).user?.defaultTeamId || "";
+  // Which team the access works in: Connect Vercel says (the team Bridge was added to, or
+  // none for a personal account); for a pasted token it's its own read, whatever the call does.
+  vercelTeam ??= connection("vercel")?.team ?? ((await call("https://api.vercel.com/v2/user", { method: "GET" })).user?.defaultTeamId || "");
   return call(`https://api.vercel.com${path}${path.includes("?") ? "&" : "?"}${vercelTeam ? `teamId=${vercelTeam}` : ""}`, { method, body });
 }
 const vercelProject = (p) => p.full.split("/")[1].toLowerCase();

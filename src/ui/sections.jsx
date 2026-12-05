@@ -11,6 +11,7 @@ import { setPaused, saveSettings, unlink, setLinkMode } from "../lib/actions.js"
 import { secretNames, friendly, SECRET } from "../lib/github.js";
 import { checkDomain, removeDomain, siteDomains, hasVercelToken, setVercelToken, domainError, vercelProjectFor, vercelDeploys, vercelRedeploy, vercelDomains, vercelEnvNames } from "../lib/domains.js";
 import { loadRepo, loadSupabase, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE, repoCode, repoRuns, rerun, repoPeople, invite, cancelInvite, peopleError, isUsername, supaTables, supaJobs, supaFunctions, supaStorage, supaChanges } from "../lib/systems.js";
+import { offers, startConnect, NAMES } from "../lib/connect.js";
 import { want, peek, again, drop } from "../lib/cache.js";
 import { KINDS, domainChecks, defaultSize, SIZE_WORDS } from "../lib/graph.js";
 import { ago, clock, dur, secs, host, nextCheck, normalizeSiteUrl, dayFmt, short, proposalBranch } from "../lib/format.js";
@@ -913,9 +914,30 @@ function SupabaseConnectSection({ b }) {
 
 // ------------------------------------------------------------------ tokens
 
-/** The Supabase access token, kept in this browser. */
-export function SupabaseConnect({ onDone }) {
+/**
+ * Connect with a click, where Bridge's server is set up for it (lib/connect.js): off to
+ * the service's own page to allow Bridge, and back. A token can still be pasted instead.
+ */
+export function ConnectButton({ service }) {
+  const [busy, setBusy] = useState(false);
+  const go = () => { setBusy(true); startConnect(service).catch((e) => { setBusy(false); say(e.message, "err"); }); };
+  return <Inline onClick={go} disabled={busy} aria-label={`Connect ${NAMES[service]}`}>{busy ? "Opening…" : "Connect"}</Inline>;
+}
+/** Use a token instead: a line of text to click, under what it's the other way to. */
+const TokenInstead = ({ onClick, children }) => <Note>{children}{children ? " " : ""}<button type="button" className="go" onClick={onClick}>Use a token instead</button></Note>;
+function OneClick({ service, children, onToken }) {
+  return (
+    <>
+      <Group><Rows items={[{ key: service, title: NAMES[service], note: children, end: <ConnectButton service={service} /> }]} /></Group>
+      <TokenInstead onClick={onToken} />
+    </>
+  );
+}
+
+/** Supabase: connected with a click, or with an access token. Either stays in this browser. */
+export function SupabaseConnect({ onDone, token = false }) {
   const [t, setT] = useState("");
+  const [byToken, setByToken] = useState(token);
   const [, bump] = useState(0);
   if (hasSupabaseToken()) {
     return <Props><div className="p-row"><span className="k">Supabase</span><span className="v"><Dot st="ok" />Connected<Inline onClick={() => { setSupabaseToken(null); bump((x) => x + 1); }}>Forget</Inline></span></div></Props>;
@@ -926,6 +948,7 @@ export function SupabaseConnect({ onDone }) {
     if (!v.startsWith("sbp_")) return say("A Supabase access token starts with sbp_", "err");
     setSupabaseToken(v); setT(""); bump((x) => x + 1); say("Supabase connected"); onDone?.();
   };
+  if (offers("supabase") && !byToken) return <OneClick service="supabase" onToken={() => setByToken(true)}>You allow Bridge on Supabase and come straight back. Bridge only reads status, counts and names.</OneClick>;
   return (
     <>
       <Props><PropText k="Supabase token" type="password" value={t} onChange={setT} placeholder="sbp_… paste to connect" onEnter={save} name="supabase-token" /></Props>
@@ -934,14 +957,16 @@ export function SupabaseConnect({ onDone }) {
   );
 }
 
-/** Vercel, for managing a site's domains and deploys there. It takes an access token. */
-export function VercelConnect() {
+/** Vercel, for managing a site's domains and deploys there: connected with a click, or with an access token. */
+export function VercelConnect({ token = false }) {
   const [t, setT] = useState("");
+  const [byToken, setByToken] = useState(token);
   const [, bump] = useState(0);
   if (hasVercelToken()) {
     return <Props><div className="p-row"><span className="k">Vercel</span><span className="v"><Dot st="ok" />Connected<Inline onClick={() => { setVercelToken(null); vproj.clear(); bump((x) => x + 1); changed(); }}>Forget</Inline></span></div></Props>;
   }
   const save = () => { if (!t.trim()) return; setVercelToken(t.trim()); setT(""); bump((x) => x + 1); changed(); say("Vercel connected"); };
+  if (offers("vercel") && !byToken) return <OneClick service="vercel" onToken={() => setByToken(true)}>You add Bridge to your account or team on Vercel and come straight back.</OneClick>;
   return (
     <>
       <Props><PropText k="Vercel token" type="password" value={t} onChange={setT} placeholder="Paste to connect" onEnter={save} name="vercel-token" /></Props>
@@ -1021,7 +1046,10 @@ export function applyTheme(t = store.get(THEME_KEY)) {
 /** Who you are, what Bridge can reach, and how it looks. */
 export function ConnectionsSection() {
   const [theme, setTheme] = useState(store.get(THEME_KEY) || "auto");
+  const [byToken, setByToken] = useState(false);
   const [, bump] = useState(0);
+  // Not connected, and it can be with a click: the button is on its row, and the field for a token is behind Use a token instead.
+  const click = (service, on) => !on && offers(service) && !byToken;
   const pick = (t) => { setTheme(t); if (t === "auto") store.del(THEME_KEY); else store.set(THEME_KEY, t); applyTheme(t); };
   const sw = (k, t, n) => ({ key: k, title: t, note: n, swatch: k });
   const forget = (f) => <Inline onClick={() => { f(); bump((x) => x + 1); changed(); }}>Forget</Inline>;
@@ -1030,12 +1058,13 @@ export function ConnectionsSection() {
       <Group label="Logins" end={`${1 + hasVercelToken() + hasSupabaseToken()} connected`}>
         <Rows items={[
           { key: "gh", st: "ok", title: `GitHub · ${S.me?.login}`, note: S.accountId ? "Signed in with GitHub. Your blocks follow you to every device." : "Signed in with GitHub using a token, kept in this browser." },
-          { key: "v", st: hasVercelToken() ? "ok" : "", title: "Vercel", note: hasVercelToken() ? "Connected: deploys, domains, variable names" : "Not connected. Its deploys still show from GitHub.", end: hasVercelToken() ? forget(() => { setVercelToken(null); vproj.clear(); }) : undefined },
-          { key: "s", st: hasSupabaseToken() ? "ok" : "", title: "Supabase", note: hasSupabaseToken() ? "Connected: health, counts, tables, jobs" : "Not connected", end: hasSupabaseToken() ? forget(() => setSupabaseToken(null)) : undefined },
+          { key: "v", st: hasVercelToken() ? "ok" : "", title: "Vercel", note: hasVercelToken() ? "Connected: deploys, domains, variable names" : "Not connected. Its deploys still show from GitHub.", end: hasVercelToken() ? forget(() => { setVercelToken(null); vproj.clear(); }) : click("vercel") ? <ConnectButton service="vercel" /> : undefined },
+          { key: "s", st: hasSupabaseToken() ? "ok" : "", title: "Supabase", note: hasSupabaseToken() ? "Connected: health, counts, tables, jobs" : "Not connected", end: hasSupabaseToken() ? forget(() => setSupabaseToken(null)) : click("supabase") ? <ConnectButton service="supabase" /> : undefined },
         ]} />
       </Group>
-      {!hasVercelToken() && <VercelConnect />}
-      {!hasSupabaseToken() && <SupabaseConnect onDone={() => bump((x) => x + 1)} />}
+      {(click("vercel", hasVercelToken()) || click("supabase", hasSupabaseToken())) && <TokenInstead onClick={() => setByToken(true)}>Connect opens the service, where you allow Bridge, and brings you back here.</TokenInstead>}
+      {!hasVercelToken() && !click("vercel") && <VercelConnect token />}
+      {!hasSupabaseToken() && !click("supabase") && <SupabaseConnect token onDone={() => bump((x) => x + 1)} />}
       <Props><PropSeg k="Appearance" items={[["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]]} value={theme} onChange={pick} label="Appearance" /></Props>
       <Group label="Cables: the colour of what flows through them">
         <div className="p-rows">
@@ -1180,7 +1209,7 @@ function supabasePlan(b, g, nav) {
   const s = b.s, u = s?.usage;
   const dash = `https://supabase.com/dashboard/project/${b.ref}`;
   const open = act("open", "Open in Supabase", I.out, { href: dash });
-  if (!hasSupabaseToken()) return { actions: [open], doors: [{ key: "connect", title: "Connect", icon: I.key, Body: SupabaseConnectSection, value: "Token", label: "To see it" }, canvasDoor(b, g)] };
+  if (!hasSupabaseToken()) return { actions: [open], doors: [{ key: "connect", title: "Connect", icon: I.key, Body: SupabaseConnectSection, value: offers("supabase") ? "One click" : "Token", label: "To see it" }, canvasDoor(b, g)] };
   const svc = s?.health?.services || [];
   const up = svc.filter((x) => x.healthy).length;
   const t = known("tables", b.ref).value;
