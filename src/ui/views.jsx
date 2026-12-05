@@ -365,6 +365,8 @@ export function LinkSetup({ ui, nav }) {
   const s = ui.link;
   const [name, setName] = useState("");
   const [priv, setPriv] = useState(true);
+  // A site's content is meant to flow straight in; anything else asks before it changes.
+  const [propose, setPropose] = useState(!S.projects.has(s.dest));
   const [branches, setBranches] = useState(null);
   const [branch, setBranch] = useState("");
   const [from, setFrom] = useState("");
@@ -392,7 +394,7 @@ export function LinkSetup({ ui, nav }) {
     } catch (e) { return setErr(e.message); }
     setState("running");
     try {
-      const r = await createLink({ src: s.src, dest, isNew: s.isNew, private: priv, branch, ...checked }, steps.step);
+      const r = await createLink({ src: s.src, dest, isNew: s.isNew, private: priv, branch, propose, ...checked }, steps.step);
       if (s.isNew) addRepo(r.destRepo);
       removeRepoSource(s.src);
       setLinks(dest, r.links);
@@ -420,8 +422,9 @@ export function LinkSetup({ ui, nav }) {
         {s.isNew ? <PropText k="New repository" value={name} onChange={setName} placeholder="new-repository" name="dest-name" /> : <PropValue k="To">{s.dest}</PropValue>}
         {s.isNew && <PropToggle k="Private" on={priv} onChange={setPriv} />}
         <PropText k="Into folder" value={into} onChange={(v) => { setTouched(true); setInto(v); }} name="into" />
+        <PropToggle k="Ask before updating" on={propose} onChange={setPropose} />
       </Props>
-      <Note>Every push to the branch copies the folder over, replacing what's in the destination folder. Bridge stores your GitHub access as an encrypted secret in both repositories so they can reach each other.</Note>
+      <Note>{propose ? "The first copy goes straight in. After that, every push to the branch arrives as a pull request in the destination, so its own checks run before you merge it." : "Every push to the branch copies the folder over, replacing what's in the destination folder."} Bridge stores your GitHub access as an encrypted secret in each of the two repositories that you administer, so they can reach each other; in one you don't, the copy runs every 15 minutes instead.</Note>
       <Err>{err}</Err>
       <Actions><Btn primary onClick={go}>Link</Btn><Btn quiet onClick={nav.cancelNew}>Cancel</Btn></Actions>
     </View>

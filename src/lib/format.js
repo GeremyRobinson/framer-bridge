@@ -53,6 +53,8 @@ export function cleanDir(v) {
 }
 
 /** A name for a new repository, from a site's address. */
+/** The branch a link that asks first proposes its updates on (template/links.mjs names it the same way). */
+export const proposalBranch = (into) => `bridge/update-${String(into).replace(/[^\w.-]+/g, "-")}`;
 export const suggestName = (url) => host(url).replace(/^www\./, "").replace(/\.framer\.(website|app|ai)$/, "").replace(/\.[a-z]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "-");
 
 /** How long ago, as a widget figure: "now", "15m", "2h", "3d". */

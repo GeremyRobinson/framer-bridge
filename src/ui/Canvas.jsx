@@ -266,7 +266,9 @@ export function Canvas({ g, ui, nav, out }) {
     record({ label: `Moved ${nameOf(id)}`, undo: () => savePos(id, from), redo: () => savePos(id, to) });
   };
   const onPointerDown = (e) => {
-    if (e.target.closest(".island, .toolbar, .menu, .tl-dock")) return;
+    // Not the canvas's to handle. Capturing the pointer here would take the click away
+    // from the button under it, as it did for "Add a block" on an empty canvas.
+    if (e.target.closest(".island, .toolbar, .menu, .tl-dock, .empty-canvas")) return;
     stopGlide();
     const el = screen.current;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });

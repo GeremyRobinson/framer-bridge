@@ -3,7 +3,7 @@
 // progress through step(text), which returns { done(note), fail(note) }.
 
 import {
-  gh, commitFiles, enablePages, readConfig, readLinks, topLevel, linksFile, configFile, putSecret, templates, friendly, getToken,
+  gh, commitFiles, enablePages, readConfig, readLinks, topLevel, linksFile, configFile, putSecret, secretNames, templates, friendly, getToken,
   WORKFLOW_FILE, WORKFLOW_PATH, CONFIG_PATH, EXPORTER_PATH, PROJECT_TOOL_PATH, REACT_TOOL_PATH, LEGACY, SECRET,
   LINKS_PATH, PULL_WORKFLOW, NOTIFY_WORKFLOW, LINKS_TOOL_PATH, SYNC_SECRET,
 } from "./github.js";
@@ -204,10 +204,11 @@ export function checkLink({ src, dest, from, into, destIsSite, existing }) {
 }
 
 /**
- * Copy a folder of src into dest on every push. { src, dest, isNew, private, branch, from, into }
+ * Copy a folder of src into dest on every push. { src, dest, isNew, private, branch, from, into, propose }
+ * propose: after the first copy, changes arrive in dest as a pull request instead of a commit.
  * Returns { dest, destRepo, links, srcLinks }.
  */
-export async function createLink({ src, dest, isNew, private: priv, branch, from, into }, step = silent) {
+export async function createLink({ src, dest, isNew, private: priv, branch, from, into, propose }, step = silent) {
   let s;
   try {
     s = step("Loading the sync tools");
@@ -224,22 +225,34 @@ export async function createLink({ src, dest, isNew, private: priv, branch, from
       if (!destRepo.permissions?.push) throw new Error("You don't have write access to that repository.");
       s.done();
     }
+    s = step(`Checking ${src}`);
     const srcRepo = await gh(`/repos/${src}`);
-    const canPush = !!srcRepo.permissions?.push;
+    // Anyone who can push to a repository can read its secrets through a workflow, and in
+    // someone else's repository they decide who that is. So your GitHub access is stored
+    // only in repositories you administer; elsewhere the link runs on its 15-minute timer.
+    const destMine = isNew || !!destRepo.permissions?.admin;
+    const canAnnounce = !!srcRepo.permissions?.push && !!srcRepo.permissions?.admin;
+    if (srcRepo.private && !destMine && !(await secretNames(dest).catch(() => new Set())).has(SYNC_SECRET)) {
+      throw new Error(`${src} is private, so ${dest} would need your GitHub access stored in it to read it. Bridge only stores that in repositories you administer. Ask an admin of ${dest} to make this link.`);
+    }
+    s.done();
     // The token lets the destination read a private source and lets the source tell
     // the destination about a push the moment it happens.
-    s = step("Storing your GitHub access as a secret");
-    try {
-      await putSecret(dest, SYNC_SECRET, getToken());
-      if (canPush) await putSecret(src, SYNC_SECRET, getToken());
-      s.done();
-    } catch (err) {
-      if (srcRepo.private) throw err;
-      s.done("Skipped. It will check for changes every 15 minutes.");
+    if (destMine || canAnnounce) {
+      s = step("Storing your GitHub access as a secret");
+      try {
+        if (destMine) await putSecret(dest, SYNC_SECRET, getToken());
+        if (canAnnounce) await putSecret(src, SYNC_SECRET, getToken());
+        s.done();
+      } catch (err) {
+        if (srcRepo.private) throw err;
+        s.done("Skipped. It will check for changes every 15 minutes.");
+      }
     }
+    if (!destMine) step(`Your GitHub access isn't stored in ${dest.split("/")[1]}: you don't administer it`).done();
     s = step(`Setting up ${dest.split("/")[1]} to copy`);
     const links = (await readLinks(dest, destRepo.default_branch)) || { pull: [], push: [] };
-    links.pull = links.pull.filter((l) => l.into !== into).concat({ repo: src, branch, path: from, into });
+    links.pull = links.pull.filter((l) => l.into !== into).concat({ repo: src, branch, path: from, into, ...(propose ? { propose: true } : {}) });
     await commitFiles(dest, {
       [`.github/workflows/${PULL_WORKFLOW}`]: t["pull.yml"],
       [LINKS_TOOL_PATH]: t["links.mjs"],
@@ -247,7 +260,7 @@ export async function createLink({ src, dest, isNew, private: priv, branch, from
     }, `Copy ${from ? from + "/" : "everything"} from ${src} into ${into}/`, destRepo.default_branch);
     s.done("The first copy has started");
     let srcLinks = null;
-    if (canPush) {
+    if (canAnnounce) {
       s = step(`Setting up ${src.split("/")[1]} to announce changes`);
       srcLinks = (await readLinks(src, branch)) || { pull: [], push: [] };
       if (!srcLinks.push.some((x) => x.repo === dest && x.branch === branch)) srcLinks.push.push({ repo: dest, branch });
@@ -258,13 +271,35 @@ export async function createLink({ src, dest, isNew, private: priv, branch, from
       }, `Tell ${dest} when this changes`, branch);
       s.done();
     } else {
-      step(`${src} isn't yours to change, so ${dest.split("/")[1]} checks it every 15 minutes`).done();
+      step(`${src} isn't yours to ${srcRepo.permissions?.push ? "administer" : "change"}, so ${dest.split("/")[1]} checks it every 15 minutes`).done();
     }
     return { dest, destRepo, links, srcLinks: srcLinks && srcRepo.default_branch === branch ? srcLinks : null };
   } catch (err) {
     s?.fail(friendly(err));
     throw err;
   }
+}
+
+/**
+ * Whether a link asks before updating: its changes then arrive as a pull request, so the
+ * destination's own checks run before anyone merges them. Returns the destination's links.
+ */
+export async function setLinkMode(l, propose) {
+  const t = await templates(["pull.yml", "links.mjs"]);
+  const destRepo = await gh(`/repos/${l.dest}`);
+  const links = (await readLinks(l.dest, destRepo.default_branch)) || { pull: [], push: [] };
+  links.pull = links.pull.map((x) => {
+    if (x.repo !== l.repo || x.into !== l.into) return x;
+    const { propose: _was, ...rest } = x;
+    return propose ? { ...rest, propose: true } : rest;
+  });
+  // The copy tool goes in with the setting: one installed before links could ask would ignore it.
+  await commitFiles(l.dest, {
+    [`.github/workflows/${PULL_WORKFLOW}`]: t["pull.yml"],
+    [LINKS_TOOL_PATH]: t["links.mjs"],
+    [LINKS_PATH]: linksFile(links),
+  }, propose ? `Ask before updating ${l.into}/ from ${l.repo}` : `Update ${l.into}/ from ${l.repo} automatically`, destRepo.default_branch);
+  return links;
 }
 
 export async function dispatchPull(full) {

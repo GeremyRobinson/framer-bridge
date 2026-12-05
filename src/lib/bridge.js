@@ -16,7 +16,6 @@ const LINKS_CACHE_KEY = "framer-bridge:links";
 const SITES_KEY = "framer-bridge:sites";
 const REPO_SOURCES_KEY = "framer-bridge:repo-sources";
 const SYSTEMS_KEY = "framer-bridge:systems";
-const systems = store.json(SYSTEMS_KEY, {});
 
 export const S = {
   phase: "starting", // "starting" | "signedOut" | "in"
@@ -29,16 +28,16 @@ export const S = {
   /** Repositories the user can push to, from the last scan. */
   allRepos: [],
   /** Framer sites and repositories added on the canvas but not connected yet. */
-  looseSites: store.json(SITES_KEY, []),
-  looseRepos: store.json(REPO_SOURCES_KEY, []),
+  looseSites: [],
+  looseRepos: [],
   /** Supabase projects on the canvas: [{ ref, name, impact }]. impact: what stops when it stops. */
-  data: systems.data || [],
+  data: [],
   /** Cables drawn by hand to a Supabase block's app: [{ from, to }] as block ids. */
-  wires: systems.wires || [],
+  wires: [],
   /** Block id -> "s" | "m" | "l", where it was changed from the default. */
-  sizes: systems.sizes || {},
+  sizes: {},
   /** Claude accounts on the canvas: [{ id, name, trigger, repos }] (ai.js). */
-  ai: systems.ai || [],
+  ai: [],
   /** Account id -> its runs, per repository (ai.js loadAccount). */
   aiRuns: new Map(),
   /** full_name -> what the repository is (systems.js loadRepo). */
@@ -89,6 +88,7 @@ export async function signIn(token, user = null, fresh = false) {
   setToken(token);
   S.me = user || (await gh("/user"));
   store.set(TOKEN_KEY, token);
+  loadCanvas(S.me.login);
   for (const c of store.json(`${CACHE_KEY}`, [])) S.projects.set(c.full, c);
   for (const c of store.json(`${LINKS_CACHE_KEY}`, [])) S.linkRepos.set(c.full, c);
   S.phase = "in";
@@ -110,21 +110,46 @@ export async function signInWithToken(token) {
   await signIn(token, user, true);
 }
 
+/** Signing out leaves no access behind in this browser: not GitHub's, Vercel's or Supabase's. */
 export async function signOut() {
   await account.signOut();
-  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY, "framer-bridge:supabase-token"]) store.del(k);
+  for (const k of [TOKEN_KEY, CACHE_KEY, LINKS_CACHE_KEY, "framer-bridge:supabase-token", "framer-bridge:vercel-token"]) store.del(k);
   location.reload();
 }
 
 // ------------------------------------------------------------------ sites added on the canvas
 
+// What's on the canvas is kept per GitHub account, like its positions and ties, so the
+// next person to sign in on this browser never sees, or uploads, someone else's canvas.
+let owner = null;
+const own = (key) => `${key}:${owner}`;
+function loadCanvas(login) {
+  owner = login;
+  const read = (key, fallback) => {
+    // There used to be one copy for everyone: whoever signs in first keeps it.
+    const old = store.get(key);
+    if (old != null && store.get(own(key)) == null) store.set(own(key), old);
+    store.del(key);
+    return store.json(own(key), fallback);
+  };
+  S.looseSites = read(SITES_KEY, []);
+  S.looseRepos = read(REPO_SOURCES_KEY, []);
+  const systems = read(SYSTEMS_KEY, {});
+  S.data = systems.data || [];
+  S.wires = systems.wires || [];
+  S.sizes = systems.sizes || {};
+  S.ai = systems.ai || [];
+}
+
 let pushTimer;
 const settings = () => ({ sites: S.looseSites, repos: S.looseRepos, data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai });
 export const saveSystems = () => saveSites();
 function saveSites() {
-  store.set(SITES_KEY, JSON.stringify(S.looseSites));
-  store.set(REPO_SOURCES_KEY, JSON.stringify(S.looseRepos));
-  store.set(SYSTEMS_KEY, JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai }));
+  if (owner) {
+    store.set(own(SITES_KEY), JSON.stringify(S.looseSites));
+    store.set(own(REPO_SOURCES_KEY), JSON.stringify(S.looseRepos));
+    store.set(own(SYSTEMS_KEY), JSON.stringify({ data: S.data, wires: S.wires, sizes: S.sizes, ai: S.ai }));
+  }
   changed();
   if (!S.accountId) return;
   clearTimeout(pushTimer);

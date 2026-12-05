@@ -201,7 +201,7 @@ export async function repoCode(full) {
   ]);
   return {
     commits: (commits || []).map((c) => ({ sha: c.sha?.slice(0, 7) || "", message: firstLine(c.commit?.message), author: c.author?.login || c.commit?.author?.name || "", at: c.commit?.author?.date || c.commit?.committer?.date, url: c.html_url })),
-    pulls: (pulls || []).map((x) => ({ n: x.number, title: x.title, author: x.user?.login || "", at: x.created_at, url: x.html_url, draft: !!x.draft })),
+    pulls: (pulls || []).map((x) => ({ n: x.number, title: x.title, author: x.user?.login || "", at: x.created_at, url: x.html_url, draft: !!x.draft, head: x.head?.ref || "" })),
     issues: (issues || []).filter((x) => !x.pull_request).map((x) => ({ n: x.number, title: x.title, author: x.user?.login || "", at: x.created_at, url: x.html_url, comments: x.comments || 0 })),
   };
 }

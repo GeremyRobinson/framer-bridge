@@ -38,6 +38,9 @@ function site(framerUrl, extra = {}) {
 
 export function createMock() {
   const user = { login: "tester", avatar_url: "" };
+  // become(login): someone else signs in on the same browser, with no repositories of their own.
+  let listed = true;
+  const become = (login) => { user.login = login; listed = false; };
   const repo = (name, o = {}) => ({
     full: `tester/${name}`, private: !!o.private, default_branch: "main", files: o.files || { "README.md": "# " + name + "\n".repeat(80) },
     workflows: o.workflows || {}, secrets: new Set(o.secrets || []), pages: o.pages || null, deployments: o.deployments || [], statuses: o.statuses || [],
@@ -155,7 +158,7 @@ export function createMock() {
     const u = new URL(url);
     const path = u.pathname;
     if (path === "/user") return json(200, user);
-    if (path === "/user/repos" && method === "GET") return json(200, u.searchParams.get("page") === "1" || !u.searchParams.get("page") ? [...repos.values()].map(repoJson) : []);
+    if (path === "/user/repos" && method === "GET") return json(200, listed && (u.searchParams.get("page") === "1" || !u.searchParams.get("page")) ? [...repos.values()].map(repoJson) : []);
     if (path === "/user/repos" && method === "POST") {
       const full = `tester/${body.name}`;
       if (repos.has(full)) return json(422, { message: "name already exists on this account" });
@@ -348,5 +351,5 @@ export function createMock() {
         usage: { users: 1, anon: 0, active7: 1, new7: 0, daily: Array(14).fill(1), providers: ["github"], dbBytes: 11e6, tables: 1, functions: 0, realtime: 0, buckets: 0, cron: false, jobs: null, edge: 0 } },
     ],
   };
-  return { repos, log, install, supa, vercel };
+  return { repos, log, install, supa, vercel, become };
 }

@@ -88,12 +88,30 @@ Bridge commits these, and nothing else:
 - In the destination: `.github/workflows/pull.yml`, `tools/links.mjs` and
   `.links.json` (the `pull` list). The workflow copies each linked folder and
   commits it when it changed, when told to and every 15 minutes as a fallback.
-- In the source, if you can write to it: `.github/workflows/notify.yml`,
+- In the source, if you administer it: `.github/workflows/notify.yml`,
   `tools/links.mjs` and `.links.json` (the `push` list). On every push it tells
   the destinations to pull right away.
-- A `SYNC_TOKEN` secret in both, holding your GitHub access, so a destination
-  can read a private source and a source can start the destination's workflow.
-  Public sources work without it, on the 15-minute timer.
+- A `SYNC_TOKEN` secret, holding your GitHub access, in each of the two that
+  you administer, so a destination can read a private source and a source can
+  start the destination's workflow. Public sources work without it, on the
+  15-minute timer.
+
+Anyone who can push to a repository can read its secrets through a workflow.
+That is why Bridge never stores your access in a repository someone else
+administers: there the link runs on the timer, and a private source can't be
+copied into it unless an admin of that repository makes the link.
+
+A link can **ask before updating** (the default, except into a site's
+repository). Its first copy goes straight in; after that a change arrives in the
+destination as a pull request from the branch `bridge/update-<folder>`, so the
+destination's own checks run before you merge it. Later changes update the same
+pull request, closing it skips that version, and the repository's Links section
+lists the updates waiting. One shared repository can feed several projects this
+way without a bad change reaching all of them at once. Each link's row switches
+between asking first and copying automatically. In a destination you don't
+administer, GitHub opens the pull request only if that repository allows Actions
+to create pull requests (Settings, Actions, General); otherwise the update waits
+on its branch.
 
 A destination can pull from several sources and a source can feed several
 destinations; when a pull changes a repo that is itself a source, it passes the
@@ -321,5 +339,6 @@ it also copies `template/` (the files Bridge installs in a repository) into the 
 
 ## Font
 
-The interface is set in ABC Areal (Dinamo). Its licence covers this project, so the
-font ships with the app (`src/assets/`).
+The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, version
+4.1, used under the [SIL Open Font License](https://github.com/rsms/inter/blob/v4.1/LICENSE.txt).
+The font ships with the app (`src/assets/InterVariable.woff2`).

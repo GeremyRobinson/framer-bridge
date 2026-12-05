@@ -7,13 +7,13 @@
 import { useEffect, useState } from "react";
 import { S, say, changed, sync, pull, setProject, setLinks, addSite, removeSite, addRepoSource, removeRepoSource, allLinks, refreshProject, addWire, removeWire, addData, removeData, setImpact, setSize, signOut } from "../lib/bridge.js";
 import { model, liveUrl, onVercel, vercelImportUrl, pub, linkState, activityItems, linkActivity } from "../lib/status.js";
-import { setPaused, saveSettings, unlink } from "../lib/actions.js";
+import { setPaused, saveSettings, unlink, setLinkMode } from "../lib/actions.js";
 import { secretNames, friendly, SECRET } from "../lib/github.js";
 import { checkDomain, removeDomain, siteDomains, hasVercelToken, setVercelToken, domainError, vercelProjectFor, vercelDeploys, vercelRedeploy, vercelDomains, vercelEnvNames } from "../lib/domains.js";
 import { loadRepo, loadSupabase, supaState, supaUses, hasSupabaseToken, setSupabaseToken, SERVICE, repoCode, repoRuns, rerun, repoPeople, invite, cancelInvite, peopleError, isUsername, supaTables, supaJobs, supaFunctions, supaStorage, supaChanges } from "../lib/systems.js";
 import { want, peek, again, drop } from "../lib/cache.js";
 import { KINDS, domainChecks, defaultSize, SIZE_WORDS } from "../lib/graph.js";
-import { ago, clock, dur, secs, host, nextCheck, normalizeFramerUrl, dayFmt, short } from "../lib/format.js";
+import { ago, clock, dur, secs, host, nextCheck, normalizeFramerUrl, dayFmt, short, proposalBranch } from "../lib/format.js";
 import { store } from "../lib/store.js";
 import { Dot, Btn, Actions, Link, Inline, Props, PropText, PropValue, PropSelect, PropSeg, Note, Err, Stat, Group, Rows, Figures, Chart, Sw, useNow } from "./masters.jsx";
 import { I, kindIcon } from "./icons.jsx";
@@ -364,23 +364,55 @@ function LinksSection({ b, nav }) {
     } catch (e) { say(`Couldn't unlink: ${friendly(e)}`, "err"); }
     setBusy(false); setArmed(null);
   };
+  const setMode = async (l) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setLinks(l.dest, await setLinkMode(l, !l.propose));
+      say(l.propose ? `${l.into}/ now updates automatically` : `Changes to ${l.into}/ now arrive as a pull request`);
+    } catch (e) { say(`Couldn't change it: ${friendly(e)}`, "err"); }
+    setBusy(false);
+  };
+  // A link that asks first leaves its update as a pull request in the destination.
+  const dests = [...new Set([...into, ...from].filter((l) => l.propose).map((l) => l.dest))];
+  // Asked again each minute while the section is open, so an update shows up without reopening it.
+  useEffect(() => { dests.forEach((f) => ask("code", f, 60000)); });
+  const waitingOn = (l) => (l.propose && known("code", l.dest).value?.pulls.find((x) => x.head === proposalBranch(l.into))) || null;
+  const waiting = [...into, ...from].map((l) => ({ l, pr: waitingOn(l) })).filter((x) => x.pr);
   const row = (l, dir) => {
     const ld = S.linkRepos.get(l.dest);
     const [st, words] = linkState(ld);
     const c = ld?.updates?.[l.i];
+    const pr = waitingOn(l);
     return {
       key: l.id, st,
       title: dir === "in" ? `${l.repo}${l.path ? "/" + l.path : ""} → ${l.into}/` : `${l.path ? l.path + "/" : "Everything"} → ${l.dest}/${l.into}`,
-      note: `${words} · ${l.branch || "default branch"} · ${c ? `updated ${dayFmt(c.commit.committer.date)}` : "not copied yet"}`,
+      note: `${words} · ${l.branch || "default branch"} · ${pr ? `update waiting in #${pr.n}` : c ? `updated ${dayFmt(c.commit.committer.date)}` : "not copied yet"}${l.propose ? " · asks first" : ""}`,
       end: <Inline disabled={busy} onClick={() => doUnlink(l)}>{armed === l.id ? "Stop copying? The folder stays" : "Unlink"}</Inline>,
     };
   };
   const pulls = d?.links.pull.length > 0;
   return (
     <>
+      {waiting.length > 0 && (
+        <Group label="Updates waiting" end={`${waiting.length} to review`}>
+          <Rows items={waiting.map(({ l, pr }) => ({ key: l.id, href: pr.url, title: `#${pr.n} ${pr.title}`, note: `Merge it in ${l.dest.split("/")[1]} to bring the update in. Its checks run first.` }))} />
+        </Group>
+      )}
       {into.length > 0 && <Group label="Copies in" end={linkState(d)[1]}><Rows items={into.map((l) => row(l, "in"))} /></Group>}
       {from.length > 0 && <Group label="Copied out"><Rows items={from.map((l) => row(l, "out"))} /></Group>}
-      {!into.length && !from.length && <Group label="Links"><Note>Not linked yet. Copy a folder from here into another repository, and every push copies it over.</Note></Group>}
+      {into.length + from.length > 0 && (
+        <>
+          <Props label="When the source changes">
+            {[...into, ...from].map((l) => (
+              <PropSeg key={l.id} k={`${l.into}/ in ${l.dest.split("/")[1]}`} label={`Updates to ${l.into} in ${l.dest}`}
+                items={[["ask", "Ask first"], ["auto", "Copy"]]} value={l.propose ? "ask" : "auto"} onChange={(v) => (v === "ask") !== !!l.propose && setMode(l)} />
+            ))}
+          </Props>
+          <Note>Ask first: the change arrives in the destination as a pull request, so its own checks run before you merge it. Copy: it goes straight in.</Note>
+        </>
+      )}
+      {!into.length && !from.length && <Group label="Links"><Note>Not linked yet. Copy a folder from here into another repository: every push copies it over, or proposes the change there if the link asks first.</Note></Group>}
       <Actions>
         {pulls && <Btn primary onClick={() => pull(full)}>Copy now</Btn>}
         <Btn primary={!pulls} onClick={() => nav.newFrom(b, "repo")}>Copy a folder to…</Btn>
@@ -559,7 +591,7 @@ function siteDomainsDoor(p, hb) {
   const cs = list.map((d) => domainChecks.get(`${p.full} ${d}`));
   const bad = cs.filter((c) => c && !c.ok).length;
   return {
-    key: "domains", title: "Domains", icon: I.domain, Body: ({ nav }) => <SiteDomains p={p} hb={hb} nav={nav} />,
+    key: "domains", title: "Domains", icon: I.domain, Body: SiteDomains, props: { p, hb },
     value: list.length ? n_(list.length, "domain") : "None", label: !list.length ? "Add one" : bad ? `${bad} to set up` : !cs.every(Boolean) ? "Checking" : list.length === 1 ? "Points here" : "All point here",
     dot: list.length ? (bad ? "err" : cs.every((c) => c?.ok) ? "ok" : "busy") : undefined,
   };
@@ -1032,7 +1064,7 @@ function siteRepoPlan(b, g, nav) {
   const doors = [
     { key: "sync", title: "Sync", icon: I.clock, Body: SyncSection, value: p.paused ? "Paused" : m.running ? m.step.split(" ")[0] : countdown(), label: p.paused ? "Auto-sync off" : m.running ? "Live stays up" : "Next check", dot: m.state[0] === "ok" ? undefined : m.state[0] || undefined, name: `Sync: ${p.paused ? "paused" : m.running ? m.step : `next check in ${countdown()}`}` },
     { key: "history", title: "History", icon: I.log, Body: HistorySection, ...h },
-    { key: "pages", title: "Pages", icon: I.pages, Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${pub(r)?.cmsCollections ?? 0} CMS` : "After export" },
+    { key: "pages", title: "Pages", icon: I.pages, Body: PagesSection, props: { p }, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${pub(r)?.cmsCollections ?? 0} CMS` : "After export" },
     codeDoor(b),
     linksDoor(b),
     hb ? siteDomainsDoor(p, hb) : null,
@@ -1075,7 +1107,7 @@ function framerPlan(b, g, nav) {
   const figs = !b.loose && r ? [[info?.publishedAt ? short(info.publishedAt) : "–", "since the last publish"], [String(r.pages.length), r.pages.length === 1 ? "page" : "pages"]] : null;
   const doors = [
     { key: "publish", title: "Publish", icon: I.clock, Body: PublishSection, value: b.loose ? "Not yet" : info?.build ? `Build ${info.build}` : "–", label: b.loose ? "Connect first" : r?.exportedAt ? `Exported ${agoShort(r.exportedAt).toLowerCase()}` : "Waiting" },
-    b.loose ? null : { key: "pages", title: "Pages", icon: I.pages, Body: () => <PagesSection p={p} />, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${r.files} files` : "After export" },
+    b.loose ? null : { key: "pages", title: "Pages", icon: I.pages, Body: PagesSection, props: { p }, value: r ? n_(r.pages.length, "page") : "–", label: r ? `${r.files} files` : "After export" },
     canvasDoor(b, g),
   ];
   return { figs, actions, doors };

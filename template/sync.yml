@@ -107,8 +107,14 @@ jobs:
           node -e '
             const r = require("./_site/export-report.json");
             const pageFailures = r.failures.filter((f) => f.includes("(page"));
+            // A file the published site itself answers 404 or 403 for is missing there too,
+            // so it does not block. A timeout, a server error or "too many requests" means
+            // this export is incomplete: the next run tries again.
+            const gone = (f) => /\(HTTP 4\d\d\)$/.test(f) && !/\(HTTP (408|425|429)\)$/.test(f);
+            const incomplete = r.failures.filter((f) => !f.includes("(page") && !gone(f));
             if (!r.pages.includes("index.html")) throw new Error("homepage missing from export");
             if (pageFailures.length) throw new Error("pages failed: " + pageFailures.join(", "));
+            if (incomplete.length) throw new Error(incomplete.length + " files failed to download: " + incomplete.slice(0, 10).join(", "));
             console.log(`OK: ${r.pages.length} pages, ${r.files} files`);
           '
           # The builder's "Made in" badge is removed by the export; say so if one slipped through.

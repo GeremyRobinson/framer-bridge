@@ -36,10 +36,13 @@ function BlockPanel({ b, g, ui, nav }) {
   const k = KINDS[b.type];
   const sec = ui.section && p.doors.find((d) => d.key === ui.section);
   if (sec) {
+    // A section that needs more than the block says so in props. Its Body stays one
+    // component from render to render: one made inline here would be a new one on every
+    // tick of the clock, and the section would start over each second.
     const Body = sec.Body;
     return (
       <Frame bodyKey={sec.key} head={<PanelHead back={nav.overview} cat={k.cat} icon={kindIcon(b.type)} title={sec.title} sub={b.name} onClose={nav.closePanel} />}>
-        <Body b={b} g={g} nav={nav} ui={ui} />
+        <Body b={b} g={g} nav={nav} ui={ui} {...sec.props} />
       </Frame>
     );
   }

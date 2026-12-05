@@ -3,7 +3,8 @@ name: Pull linked repos
 # Copies the folders listed under "pull" in .links.json from other
 # repositories into this one, and commits them when they change. A linked
 # repository starts this the moment it gets a push; the timer catches anything
-# missed, and "Run workflow" on the Actions tab runs it by hand.
+# missed, and "Run workflow" on the Actions tab runs it by hand. A link marked
+# "propose" brings its changes in as a pull request instead of a commit.
 on:
   repository_dispatch:
     types: [source-updated]
@@ -15,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: pull-links

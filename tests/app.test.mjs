@@ -17,7 +17,7 @@ const { chromium } = require("playwright");
 const root = resolve("_site");
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".mjs": "text/javascript", ".yml": "text/yaml", ".json": "application/json" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".woff2": "font/woff2", ".mjs": "text/javascript", ".yml": "text/yaml", ".json": "application/json" };
 const server = createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
@@ -922,13 +922,93 @@ await until(async () => (await page.locator(".map > .card").count()) >= 11, "aft
 await wait(3000);
 ok(toolCommits().length === 3, "sites already on the current tools get no new commit");
 
+console.log("Sections stay put while the clock ticks");
+// Every element the section shows, to see later whether it is still the same one.
+const keep = () => page.evaluate(() => { window.__kept = [...document.querySelectorAll(".panel .p-body *")]; return window.__kept.length; });
+const kept = () => page.evaluate(() => window.__kept.every((n) => n.isConnected));
+await openBlock("r:tester/issei-en", "Pages");
+await until(async () => (await panelText()).includes("journal"), "Pages lists the site's pages");
+ok((await keep()) > 5, "the section is on screen");
+await wait(2200);
+ok(await kept(), "two seconds on, Pages is still the same section, not one rebuilt each second");
+await back();
+await openSection("Domains");
+await until(async () => (await panelText()).includes("issei-en.com") && (await pbutton("Remove").count()) === 1, "Domains lists the site's domain, with Remove");
+await pbutton("Remove").click();
+await until(async () => (await pbutton("Remove issei-en.com?").count()) === 1, "Remove asks first");
+await wait(2200);
+ok((await pbutton("Remove issei-en.com?").count()) === 1, "two seconds on, it is still asking");
+await pbutton("Remove issei-en.com?").click();
+await until(() => !mock.repos.get("tester/issei-en").files[".site.json"].includes("issei-en.com"), "the second click removes the domain from the site", 10000);
+
+console.log("Linking into a repository someone else administers");
+const linkTo = async (from, to, folder) => {
+  await openBlock(`r:tester/${from}`, "Links");
+  await pbutton("Copy a folder to…").click();
+  await bar().getByRole("button", { name: new RegExp(`tester/${to}`) }).click();
+  await until(async () => (await barText()).includes("Into folder"), `the copy step, ${from} into ${to}`);
+  await until(async () => (await bar().locator('select[name="branch"]').inputValue()) === "main", "branches load");
+  await bar().locator('input[name="path"]').fill(folder);
+  await button("Link").click();
+};
+// The copy workflow will have proposed an update in notes: a pull request from the link's branch.
+mock.repos.get("tester/notes").pulls.push({ number: 3, title: "Update docs from tester/blog/docs (abc1234)", user: { login: "github-actions[bot]" }, created_at: new Date().toISOString(), html_url: "https://github.com/tester/notes/pull/3", draft: false, head: { ref: "bridge/update-docs" } });
+await linkTo("blog", "notes", "docs");
+await until(() => mock.repos.get("tester/notes").files[".links.json"]?.includes("tester/blog"), "a public repository can still be copied into it", 10000);
+ok(!mock.log.secrets.some((x) => x.repo === "tester/notes") && !mock.repos.get("tester/notes").secrets.has("SYNC_TOKEN"), "but your GitHub access is not stored there");
+await until(async () => (await barText()).includes("isn't stored in notes: you don't administer it"), "and the steps say so");
+await closeAll();
+await linkTo("othello", "notes", "src");
+await until(async () => (await barText()).includes("Bridge only stores that in repositories you administer"), "a private repository is not copied into it: that would need your access stored there");
+ok(!mock.repos.get("tester/notes").files[".links.json"].includes("othello") && !mock.repos.get("tester/notes").secrets.has("SYNC_TOKEN"), "nothing was set up for it");
+await closeAll();
+
+console.log("A link that asks before updating");
+const linkIn = (repo, from) => JSON.parse(mock.repos.get(`tester/${repo}`).files[".links.json"]).pull.find((l) => l.repo === `tester/${from}`);
+ok(linkIn("notes", "blog").propose === true, "a link into an ordinary repository asks first, unless you turn that off");
+ok(linkIn("studio", "blog").propose === undefined, "a link into a site's repository copies straight in, as content should");
+await openBlock("r:tester/blog", "Links");
+await until(async () => (await panelText()).includes("Updates waiting") && (await panelText()).includes("#3 Update docs from tester/blog/docs"), "the update waiting in notes shows in the Links section");
+ok((await panel().getByRole("link", { name: /#3 Update docs/ }).getAttribute("href")) === "https://github.com/tester/notes/pull/3", "and opens its pull request");
+ok((await panelText()).includes("update waiting in #3") && (await panelText()).includes("asks first"), "the link's own row says it asks first, and that an update waits");
+await wait(700);
+await shot("12-link-asks-first");
+const mode = (dest) => panel().getByRole("group", { name: `Updates to docs in tester/${dest}` });
+ok((await mode("notes").getByRole("button", { name: "Ask first" }).getAttribute("aria-pressed")) === "true" && (await mode("studio").getByRole("button", { name: "Copy" }).getAttribute("aria-pressed")) === "true", "each link shows how its updates arrive: notes asks first, studio copies");
+await mode("notes").getByRole("button", { name: "Copy" }).click();
+await until(() => linkIn("notes", "blog").propose === undefined, "choosing Copy turns asking off for that link", 10000);
+ok(mock.repos.get("tester/notes").files["tools/links.mjs"].includes("proposalBranch"), "and the copy tool that knows about asking goes in with the setting");
+await until(async () => (await mode("notes").getByRole("button", { name: "Copy" }).getAttribute("aria-pressed")) === "true" && !(await panelText()).includes("Updates waiting"), "the link now copies straight in, and nothing waits");
+await closeAll();
+
 console.log("Signing out");
 await closeAll();
+await page.evaluate(() => localStorage.setItem("framer-bridge:vercel-token", "left-behind"));
 await pill().getByRole("button", { name: "Account" }).click();
 await pbutton("Sign out").click();
 await until(async () => (await barText()).includes("Continue with GitHub"), "signing out returns to the sign-in");
 
 ok((await bar().getByRole("link", { name: "See everything Bridge does" }).getAttribute("href")) === "./tour.html", "the sign-in links to the tour");
+
+console.log("What signing out leaves in the browser");
+const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("framer-bridge:")));
+ok(!left.some((k) => /:(token|vercel-token|supabase-token|projects|links)$/.test(k)), `no access stays behind: not GitHub's, Vercel's or Supabase's (left: ${left.join(", ")})`);
+ok(left.includes("framer-bridge:systems:tester") && !left.some((k) => /^framer-bridge:(sites|repo-sources|systems)$/.test(k)), "the canvas is kept under tester's name, and nowhere else");
+
+console.log("Someone else signs in on the same browser");
+mock.become("guest");
+await bar().getByRole("button", { name: "Use a token instead" }).click();
+await bar().locator('input[name="token"]').fill("ghp_guest");
+await button("Continue").click();
+await until(async () => (await barText()).includes("You're in"), "they sign in");
+await button("Open the canvas").click();
+await until(async () => (await page.locator(".empty-canvas").innerText()).includes("Nothing here yet"), "their canvas is empty", 10000);
+ok((await page.locator(".map > .card").count()) === 0, "none of tester's blocks, Supabase projects or Claude accounts are on it");
+ok(!(await page.evaluate(() => Object.keys(localStorage))).includes("framer-bridge:vercel-token"), "and tester's Vercel connection isn't theirs");
+await fold();
+await page.locator(".empty-canvas").getByRole("button", { name: "Add a block" }).click();
+await until(async () => (await page.locator(".card.empty").count()) === 1, "Add a block, in the middle of an empty canvas, works with a click");
+await closeAll();
 
 console.log("The tour");
 await page.goto(base + "tour.html");

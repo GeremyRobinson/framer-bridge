@@ -94,6 +94,8 @@ const resources = new Map();
 const pageQueue = [];
 const assetQueue = [];
 const failures = [];
+/** Addresses left out on purpose: their path would be written outside the output folder. */
+const skipped = [];
 let pageCount = 0;
 
 const EXT_BY_TYPE = {
@@ -128,15 +130,26 @@ function normalizeUrl(raw, base) {
   }
 }
 
+// A URL's path as text. A stray "%" stays as it is instead of stopping the export.
+function decodePath(p) {
+  try { return decodeURIComponent(p); } catch { return p; }
+}
+// An encoded slash ("..%2f") decodes to "../", which would write outside the output folder.
+const escapes = (p) => p.includes("\0") || p.split(/[\/\\]/).includes("..");
+
+/** Where a page is written, or null when its path would leave the output folder. */
 function pageLocalPath(u) {
-  let p = decodeURIComponent(u.pathname).replace(/\/+$/, "");
+  let p = decodePath(u.pathname).replace(/\/+$/, "");
+  if (escapes(p)) return null;
   if (p === "") return "index.html";
   if (/\.html?$/.test(p)) return p.slice(1);
   return p.slice(1) + "/index.html";
 }
 
+/** Where an asset is written, or null when its path would leave the output folder. */
 function assetLocalPath(u, contentType) {
-  let p = decodeURIComponent(u.pathname);
+  let p = decodePath(u.pathname);
+  if (escapes(p)) return null;
   if (p.endsWith("/")) p += "index";
   let ext = path.posix.extname(p);
   let stem = ext ? p.slice(0, -ext.length) : p;
@@ -210,9 +223,11 @@ function enqueuePage(u) {
   const key = u.href.replace(/\/+$/, "") || u.href;
   if (resources.has(key)) return;
   if (looksLikeFile(u) && !/\.html?$/.test(u.pathname)) return enqueueAsset(u);
+  const local = pageLocalPath(u);
+  if (!local) { resources.set(key, { kind: "page", local: null, skip: true }); skipped.push(key); return; }
   if (pageCount >= MAX_PAGES) return;
   pageCount++;
-  resources.set(key, { kind: "page", local: pageLocalPath(u) });
+  resources.set(key, { kind: "page", local });
   pageQueue.push(key);
 }
 
@@ -312,6 +327,7 @@ async function processAsset(key) {
     const u = new URL(key);
     r.contentType = ct;
     r.local = assetLocalPath(u, ct);
+    if (!r.local) { skipped.push(key); r.skip = true; return; }
     // CMS data is binary even though the CDN labels it application/javascript.
     const kind = u.pathname.endsWith(CMS_EXT) ? "binary"
       : /css/.test(ct) || u.pathname.endsWith(".css") ? "css"
@@ -447,6 +463,7 @@ function cleanHtml(html) {
 
 async function writeOutput() {
   await rm(OUT, { recursive: true, force: true });
+  const root = OUT + path.sep;
   let files = 0;
   for (const [url, r] of resources) {
     if (r.skip || !r.local) continue;
@@ -460,7 +477,9 @@ async function writeOutput() {
     } else {
       data = r.bytes;
     }
-    const dest = path.join(OUT, r.local);
+    const dest = path.resolve(OUT, r.local);
+    // Nothing is ever written outside the output folder, whatever the address said.
+    if (!dest.startsWith(root)) { skipped.push(url); r.skip = true; continue; }
     await mkdir(path.dirname(dest), { recursive: true });
     await writeFile(dest, data);
     files++;
@@ -482,7 +501,7 @@ async function writeOutput() {
   await writeFile(
     path.join(OUT, "export-report.json"),
     JSON.stringify(
-      { source: ORIGIN, exportedAt: new Date().toISOString(), mode: opts.static ? "static" : "interactive", publish, pages, files, failures },
+      { source: ORIGIN, exportedAt: new Date().toISOString(), mode: opts.static ? "static" : "interactive", publish, pages, files, failures, skipped },
       null,
       2
     )
@@ -614,4 +633,5 @@ if (failures.length) {
   console.error(`${failures.length} downloads failed (listed in export-report.json):`);
   for (const f of failures.slice(0, 10)) console.error("  " + f);
 }
+if (skipped.length) console.error(`${skipped.length} addresses left out, because their path points outside the site: ${skipped.slice(0, 5).join(", ")}`);
 console.error(`Preview it with:  npx serve "${OUT}"   (or any static web server)`);
