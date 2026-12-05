@@ -73,16 +73,20 @@ html.t-root { overflow-y: auto; }
 .t-space { position: absolute; inset: 0; perspective: 1800px; animation: t-drift 14s ease-in-out infinite alternate; will-change: transform; }
 @keyframes t-drift { to { transform: translate3d(-30px, -18px, 0); } }
 .t-plane { position: absolute; left: 50%; top: 56%; width: 1400px; height: 1000px; will-change: transform, opacity;
-  transform: translate(-50%, -50%) rotateX(calc(56deg - var(--p) * 50deg)) rotateZ(calc(-16deg + var(--p) * 16deg)) scale(calc(1.05 - var(--p) * .3));
-  opacity: calc(.8 + var(--p) * .2); }
+  transform: translate(-50%, -50%) rotateX(calc(56deg - var(--p, 0) * 50deg)) rotateZ(calc(-16deg + var(--p, 0) * 16deg)) scale(calc(1.05 - var(--p, 0) * .3));
+  opacity: calc(.8 + var(--p, 0) * .2); }
 .t-plane .card { pointer-events: none; }
-.t-hero .t-sticky::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 42% 40% at 50% 45%, rgba(0, 0, 0, .85), rgba(0, 0, 0, .35) 60%, transparent 85%), linear-gradient(#000, transparent 18%, transparent 78%, #000); }
+/* Over the canvas: a dark pool behind the words, which leaves with them, and black at the top and bottom edges. */
+.t-hero .t-sticky::before, .t-hero .t-sticky::after { content: ""; position: absolute; z-index: 1; pointer-events: none; }
+.t-hero .t-sticky::before { left: 50%; top: 48%; width: max(84%, 860px); height: max(80%, 620px); transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(0, 0, 0, .88), rgba(0, 0, 0, .6) 55%, transparent); opacity: calc(1 - var(--p, 0) * 1.6); }
+.t-hero .t-sticky::after { inset: 0; background: linear-gradient(#000, transparent 18%, transparent 78%, #000); }
 .t-hero-in { opacity: calc(1 - var(--p, 0) * 1.6); transform: translateY(calc(var(--p, 0) * -80px)) scale(calc(1 - var(--p, 0) * .08)); will-change: transform, opacity; position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
 .t-hero .t-lead { color: #a9a9a7; }
 
 /* scenes */
 .t-sec { padding: 160px 0; position: relative; overflow: hidden; contain: layout paint; }
 .t-fit { width: min(1240px, calc(100% - 48px)); margin: 80px auto 0; }
+.t-fit > div { margin: 0 auto; }
 .t-fit.t-wide { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 24px; box-sizing: content-box; max-width: calc(100% - 48px); }
 .t-fit.t-wide::-webkit-scrollbar { display: none; }
 .t-pipe { position: relative; }

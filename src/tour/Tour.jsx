@@ -39,7 +39,8 @@ function useVisible(ref) {
  * section as a CSS variable (--p, and whatever `map` adds), so scrolling never re-renders.
  */
 function useScrollVars(ref, map = (p) => ({ "--p": p })) {
-  useEffect(() => {
+  // Before the first paint, so a page reloaded half-way down opens in the right pose.
+  useLayoutEffect(() => {
     let raf;
     const f = () => {
       const el = ref.current, r = el.getBoundingClientRect();
@@ -472,7 +473,6 @@ function Keys() {
 // ------------------------------------------------------------------ the page
 
 export function Tour() {
-  useEffect(() => { document.documentElement.classList.add("t-root"); }, []);
   return (
     <main className="t-page">
       <nav className="t-nav dk"><div className="t-wrap">
