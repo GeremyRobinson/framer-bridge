@@ -1,7 +1,7 @@
 /* Bridge's one stylesheet, in five parts: tokens, masters (masters.jsx, one rule set
    each, in the same order), the canvas, the panel, the bar (the island, its pill and the
-   toolbar), and the app around them. Areal (ABC Dinamo) is bundled with the app. */
-@font-face { font-family: "Areal"; src: url("./assets/ABCArealSuperfamilyVariable.ttf") format("truetype"); font-weight: 400 700; font-display: swap; }
+   toolbar), and the app around them. Inter (Rasmus Andersson, SIL Open Font License) is bundled with the app. */
+@font-face { font-family: "Inter"; src: url("./assets/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
 
 /* ============================================================ tokens
@@ -42,7 +42,7 @@
   --sh-card: 0 1px 2px rgba(0, 0, 0, .04), 0 2px 10px -4px rgba(0, 0, 0, .06);
   --sh-float: 0 10px 30px -10px rgba(0, 0, 0, .18), 0 2px 6px -2px rgba(0, 0, 0, .06);
   --tint: 13%;                    /* how much kind colour goes into a tile's fill */
-  --drkm: 0; color-scheme: light;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --canvas: #0e0e0f; --card: #19191b; --inset: #232326; --inset-2: #2c2c30;
@@ -53,7 +53,7 @@
   --tie: #8d8d8d; --tie-edge: #5c5c5c; --tie-shine: rgba(255, 255, 255, .3);
   --sh-card: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 12px -4px rgba(0, 0, 0, .5);
   --sh-float: 0 14px 34px -10px rgba(0, 0, 0, .8), 0 2px 6px -2px rgba(0, 0, 0, .5);
-  --tint: 18%; --drkm: 1; color-scheme: dark; } }
+  --tint: 18%; color-scheme: dark; } }
 :root[data-theme="dark"] {
   --canvas: #0e0e0f; --card: #19191b; --inset: #232326; --inset-2: #2c2c30;
   --hair: rgba(255, 255, 255, .075); --hair-2: rgba(255, 255, 255, .14); --line: rgba(255, 255, 255, .055);
@@ -63,7 +63,7 @@
   --tie: #8d8d8d; --tie-edge: #5c5c5c; --tie-shine: rgba(255, 255, 255, .3);
   --sh-card: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 12px -4px rgba(0, 0, 0, .5);
   --sh-float: 0 14px 34px -10px rgba(0, 0, 0, .8), 0 2px 6px -2px rgba(0, 0, 0, .5);
-  --tint: 18%; --drkm: 1; color-scheme: dark; }
+  --tint: 18%; color-scheme: dark; }
 .k-design { --c: var(--k-design); } .k-code { --c: var(--k-code); } .k-host { --c: var(--k-host); }
 .k-data { --c: var(--k-data); } .k-address { --c: var(--k-address); } .k-ai { --c: var(--k-ai); }
 
@@ -71,9 +71,9 @@
 /* ============================================================ base */
 * { box-sizing: border-box; letter-spacing: 0; }
 html, body, #root { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--canvas); color: var(--ink); font: 400 var(--t-m)/var(--t-m-lh) "Areal", "Helvetica Neue", Helvetica, Arial, sans-serif; font-variation-settings: "MONO" 0, "DRKM" var(--drkm); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; transition: background-color .3s, color .3s; }
+body { margin: 0; overflow: hidden; background: var(--canvas); color: var(--ink); font: 400 var(--t-m)/var(--t-m-lh) "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; transition: background-color .3s, color .3s; }
 h1, h2, h3, p { margin: 0; font: inherit; }
-button, input, select { font: inherit; color: inherit; font-variation-settings: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 a { color: inherit; }
