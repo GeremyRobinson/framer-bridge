@@ -437,6 +437,8 @@ svg.cables { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%
 .br-acts { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; width: 100%; }
 .br-acts .btn { height: 40px; }
 .br-acts .btn .ic { margin-left: 0; }
+.br-tour { margin-top: 8px; color: var(--k-host); font-size: var(--t-s); line-height: var(--t-s-lh); text-decoration: none; }
+.br-tour:hover { text-decoration: underline; }
 .signin > .p-grp, .signin > .p-note, .signin > .p-rows { width: 100%; text-align: left; }
 .signin > .p-grp { padding: 24px 0 0; }
 .signin > .p-note { padding: 8px 0 0; }

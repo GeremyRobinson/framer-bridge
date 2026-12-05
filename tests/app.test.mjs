@@ -928,6 +928,21 @@ await pill().getByRole("button", { name: "Account" }).click();
 await pbutton("Sign out").click();
 await until(async () => (await barText()).includes("Continue with GitHub"), "signing out returns to the sign-in");
 
+ok((await bar().getByRole("link", { name: "See everything Bridge does" }).getAttribute("href")) === "./tour.html", "the sign-in links to the tour");
+
+console.log("The tour");
+await page.goto(base + "tour.html");
+await until(async () => (await page.locator("main > section").count()) === 10, "the tour: ten scenes, made from the app's own pieces");
+ok((await page.locator(".t-hero .card").count()) >= 8 && (await page.locator(".t-hero .t-cables path").count()) >= 8, "its opening: a canvas of real cards and cables, in space");
+await page.evaluate(() => document.querySelector(".t-island").scrollIntoView({ block: "center" }));
+await wait(300);
+const firstMood = await page.locator(".t-say").innerText();
+await until(async () => (await page.locator(".t-say").innerText()) !== firstMood, "the pill changes its mood as you watch", 12000);
+await page.locator(".t-clock").scrollIntoViewIfNeeded();
+const t1 = await page.locator(".t-num").innerText();
+await until(async () => (await page.locator(".t-num").innerText()) !== t1 && (await page.locator(".t-tl.k-code .tl-now").count()) === 1, "the timeline plays, with its now line");
+ok((await page.getByRole("link", { name: "Try it" }).first().getAttribute("href")) === "./", "Try it opens Bridge");
+
 ok(errors.length === 0, `no errors in the page${errors.length ? ": " + errors.join(" | ") : ""}`);
 await browser.close();
 server.close();

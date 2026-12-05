@@ -6,5 +6,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: "./",
   plugins: [react()],
-  build: { outDir: "dist", emptyOutDir: true },
+  // Two pages: the app (index.html), and the keynote-style tour of it (tour.html).
+  build: { outDir: "dist", emptyOutDir: true, rollupOptions: { input: { main: "index.html", tour: "tour.html" } } },
 });
