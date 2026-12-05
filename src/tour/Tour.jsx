@@ -14,7 +14,7 @@ const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ------------------------------------------------------------------ motion helpers
 
-/** True once the element has come into view. */
+/** True once the element has come into view (for things that play in once). */
 function useInView(ref, threshold = 0.3) {
   const [on, setOn] = useState(false);
   useEffect(() => {
@@ -24,28 +24,49 @@ function useInView(ref, threshold = 0.3) {
   }, []);
   return on;
 }
-/** How far through a tall (sticky) section the page has scrolled: 0 to 1. */
-function useProgress(ref) {
-  const [p, setP] = useState(0);
+/** True while any of the element is on screen: loops pause when it isn't. */
+function useVisible(ref) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting), { rootMargin: "80px 0px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, []);
+  return on;
+}
+/**
+ * How far through a tall (sticky) section the page has scrolled, written straight to the
+ * section as a CSS variable (--p, and whatever `map` adds), so scrolling never re-renders.
+ */
+function useScrollVars(ref, map = (p) => ({ "--p": p })) {
   useEffect(() => {
     let raf;
-    const f = () => { const r = ref.current.getBoundingClientRect(); setP(Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight)))); };
+    const f = () => {
+      const el = ref.current, r = el.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight)));
+      for (const [k, v] of Object.entries(map(p))) el.style.setProperty(k, v);
+    };
     const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(f); };
     addEventListener("scroll", on, { passive: true }); addEventListener("resize", on); f();
     return () => { removeEventListener("scroll", on); removeEventListener("resize", on); cancelAnimationFrame(raf); };
   }, []);
-  return p;
 }
-/** Seconds into a loop of `ms`, while `on`. */
-function useLoop(ms, on = true) {
+/** Seconds into a loop of `ms`, while `on`, redrawn only `fps` times a second. */
+function useLoop(ms, on = true, fps = 30) {
   const [t, setT] = useState(0);
+  const start = useRef(null);
   useEffect(() => {
-    if (!on || still()) { setT(ms / 2000); return; }
-    let raf; const start = performance.now();
-    const f = (n) => { setT(((n - start) % ms) / 1000); raf = requestAnimationFrame(f); };
+    if (!on || still()) { if (still()) setT(ms / 2000); return; }
+    let raf, last = -1;
+    start.current ??= performance.now();
+    const f = (n) => {
+      const v = ((n - start.current) % ms) / 1000, frame = Math.floor(v * fps);
+      if (frame !== last) { last = frame; setT(v); }
+      raf = requestAnimationFrame(f);
+    };
     raf = requestAnimationFrame(f);
     return () => cancelAnimationFrame(raf);
-  }, [ms, on]);
+  }, [ms, on, fps]);
   return t;
 }
 /**
@@ -82,9 +103,10 @@ function Cables({ w, h, list }) {
         const d = bez(c.a, c.b);
         return (
           <g key={i} className={`k-${c.cat}`}>
+            {!c.idle && <path d={d} className="t-halo" />}
             <path d={d} className={`t-core${c.idle ? " idle" : ""}${c.draw ? " draw" : ""}`} style={c.delay ? { animationDelay: `${c.delay}s` } : undefined} />
-            {c.live && [0, 1, 2].map((n) => (
-              <circle key={n} r="3" className="t-run"><animateMotion dur={`${c.speed || 1.6}s`} begin={`${n * (c.speed || 1.6) / 3}s`} repeatCount="indefinite" path={d} /></circle>
+            {c.live && [0, 1].map((n) => (
+              <circle key={n} r="3" className="t-run"><animateMotion dur={`${c.speed || 1.6}s`} begin={`${n * (c.speed || 1.6) / 2}s`} repeatCount="indefinite" path={d} /></circle>
             ))}
           </g>
         );
@@ -127,22 +149,23 @@ function SpaceCard({ c }) {
 
 function Hero() {
   const ref = useRef(null);
-  const p = useProgress(ref);
+  useScrollVars(ref);
+  const vis = useVisible(ref);
   const port = (i, side) => {
     const c = SPACE[i];
     if (c.compact) return [c.x - 6, c.y + 26];
     return side === "out" ? OUT(c.x, c.y) : IN(c.x, c.y);
   };
   return (
-    <section ref={ref} className="t-hero dk">
+    <section ref={ref} className={`t-hero dk${vis ? "" : " t-off"}`}>
       <div className="t-sticky">
-        <div className="t-space" style={{ "--p": p }}>
+        <div className="t-space">
           <div className="t-plane">
-            <Cables w={1400} h={1000} list={SPACE_LINKS.map(([a, b, cat, live]) => ({ a: port(a, "out"), b: port(b, "in"), cat, live }))} />
+            <Cables w={1400} h={1000} list={SPACE_LINKS.map(([a, b, cat, live]) => ({ a: port(a, "out"), b: port(b, "in"), cat, live: live && vis }))} />
             {SPACE.map((c, i) => <SpaceCard key={i} c={c} />)}
           </div>
         </div>
-        <div className="t-hero-in" style={{ opacity: 1 - p * 1.6, transform: `translateY(${-p * 80}px) scale(${1 - p * 0.08})` }}>
+        <div className="t-hero-in">
           <span className="t-logo"><Mark /></span>
           <h1 className="t-mega">Bridge</h1>
           <p className="t-lead">Framer, GitHub, Vercel, Supabase, your domains and your AI.<br />All wired up on one canvas.</p>
@@ -158,8 +181,8 @@ function Hero() {
 /** One publish, shipped: idle, then each system lights up in turn, then all green. */
 function Pipeline() {
   const ref = useRef(null);
-  const on = useInView(ref);
-  const t = useLoop(14000, on);
+  const on = useVisible(ref);
+  const t = useLoop(14000, on, 10);
   const phase = t < 2 ? "idle" : t < 3 ? "publish" : t < 8 ? "export" : t < 11 ? "deploy" : "done";
   const syncing = phase === "export" || phase === "deploy";
   const took = Math.max(0, Math.min(t, 11) - 3) * 8.3;
@@ -175,9 +198,9 @@ function Pipeline() {
       <Fit w={1240} className="t-stage">
         <div className="t-pipe" style={{ height: 330 }}>
           <Cables w={1240} h={330} list={[
-            { a: OUT(...cards.framer), b: IN(...cards.gh), cat: "design", live: phase === "publish" || phase === "export", idle: phase === "idle" },
-            { a: OUT(...cards.gh), b: IN(...cards.pages), cat: "code", live: phase === "deploy", idle: !syncing && phase !== "done" },
-            { a: OUT(...cards.pages), b: [cards.addr[0] - 6, cards.addr[1] + 26], cat: "host", live: phase === "done" },
+            { a: OUT(...cards.framer), b: IN(...cards.gh), cat: "design", live: on && (phase === "publish" || phase === "export"), idle: phase === "idle" },
+            { a: OUT(...cards.gh), b: IN(...cards.pages), cat: "code", live: on && phase === "deploy", idle: !syncing && phase !== "done" },
+            { a: OUT(...cards.pages), b: [cards.addr[0] - 6, cards.addr[1] + 26], cat: "host", live: on && phase === "done" },
           ]} />
           <Card cat="design" icon={I.framer} title="Framer" stat={phase === "publish" ? ["Published", "ok"] : null} style={{ position: "absolute", left: cards.framer[0], top: cards.framer[1] }} ports={{ in: "In", out: "Out", outSt: phase === "idle" ? "" : "ok" }}>
             <Insets><Inset rows={[["Site", "lumen.framer.website"], ["Last publish", phase === "idle" ? "2h ago" : "Just now", phase === "idle" ? null : "ok"]]} /></Insets>
@@ -209,8 +232,8 @@ const MOODS = [
 ];
 function Moods() {
   const ref = useRef(null);
-  const on = useInView(ref);
-  const t = useLoop(16000, on);
+  const on = useVisible(ref);
+  const t = useLoop(16000, on, 4);
   const i = Math.floor(t / 4) % MOODS.length, m = MOODS[i];
   const meas = useRef(null);
   const [w, setW] = useState(300);
@@ -253,9 +276,7 @@ const PARTS = [
 ];
 function Anatomy() {
   const ref = useRef(null);
-  const p = useProgress(ref);
-  const e = Math.min(1, Math.max(0, (p - 0.1) / 0.5));
-  const gap = e * 36;
+  useScrollVars(ref, (p) => { const e = Math.min(1, Math.max(0, (p - 0.1) / 0.5)); return { "--e": e, "--g": `${e * 36}px` }; });
   return (
     <section ref={ref} className="t-anat lt">
       <div className="t-sticky t-anat-in">
@@ -265,8 +286,8 @@ function Anatomy() {
           <p className="t-lead">Your site, your repo, your database, your AI. Every block is laid out the same way.</p>
         </div>
         <div className="t-anat-stage">
-          <div className="t-anat-box" style={{ width: 256 * 1.25 + 356, height: (312 + 3 * gap) * 1.25 }}>
-            <div className="card k-code t-big-card" style={{ "--gap": `${gap}px` }}>
+          <div className="t-anat-box" style={{ width: 256 * 1.25 + 356 }}>
+            <div className="card k-code t-big-card">
               <span className="port in" /><span className="port out ok" />
               <div className="card-hd t-part"><span className="ic">{I.repo}</span><span className="title clip">GitHub</span><Stat st="ok">Live</Stat><Round xs className="more" label="More">{I.more}</Round></div>
               <div className="insets">
@@ -275,8 +296,8 @@ function Anatomy() {
                 <div className="t-part"><Chart bars={[0, 1, 0, 2, 1, 0, 1, 3, 0, 1, 2, 0, 1, 2]} axis={["14 days ago", "Today"]} /></div>
               </div>
             </div>
-            <div className="t-labels" style={{ opacity: e }}>
-              {PARTS.map(([a, b], k) => <div key={a} className="t-label" style={{ top: ([20, 72, 156, 258][k] + gap * k) * 1.25 - 11 }}><b>{a}</b><span>{b}</span></div>)}
+            <div className="t-labels">
+              {PARTS.map(([a, b], k) => <div key={a} className="t-label" style={{ "--b": `${[20, 72, 156, 258][k]}px`, "--k": k }}><b>{a}</b><span>{b}</span></div>)}
             </div>
           </div>
         </div>
@@ -303,8 +324,8 @@ const SYNC = {
 };
 function Timeline() {
   const ref = useRef(null);
-  const on = useInView(ref);
-  const t = useLoop(17000, on);
+  const on = useVisible(ref);
+  const t = useLoop(17000, on, 30);
   const now = Math.min(66, t * 5);
   const doing = now < 4 ? "Checking for changes" : now < 22 ? "Exporting 14 pages" : now < 32 ? "Rebuilding the React version" : now < 37 ? "Committing" : now < 39 ? "Waiting for the export" : now < 57 ? "Deploying" : now < 64 ? "Checking lumen.studio" : "Live";
   return (
@@ -328,6 +349,7 @@ const KINDS6 = [["design", I.framer, "Framer"], ["code", I.repo, "GitHub"], ["ho
 function Colours() {
   const ref = useRef(null);
   const on = useInView(ref, 0.4);
+  const vis = useVisible(ref);
   const X = (i) => 40 + i * 200;
   return (
     <section ref={ref} className={`t-sec lt${on ? " in" : ""}`}>
@@ -338,7 +360,7 @@ function Colours() {
       </div>
       <Fit w={1120} className="t-stage">
         <div className="t-kinds">
-          <Cables w={1120} h={200} list={KINDS6.slice(0, 5).map(([cat], i) => ({ a: [X(i) + 72, 80], b: [X(i + 1) + 8, 80], cat, draw: on, delay: i * 0.18, live: on }))} />
+          <Cables w={1120} h={200} list={KINDS6.slice(0, 5).map(([cat], i) => ({ a: [X(i) + 72, 80], b: [X(i + 1) + 8, 80], cat, draw: on, delay: i * 0.18, live: on && vis }))} />
           {KINDS6.map(([cat, icon, name], i) => (
             <div key={cat} className="t-kind" style={{ left: X(i), animationDelay: `${i * 0.12}s` }}><Tile cat={cat}>{icon}</Tile><span>{name}</span></div>
           ))}
@@ -354,8 +376,8 @@ function Colours() {
 const ASK = "@claude-pro the contact form doesn't send";
 function Claude() {
   const ref = useRef(null);
-  const on = useInView(ref);
-  const t = useLoop(14000, on);
+  const on = useVisible(ref);
+  const t = useLoop(14000, on, 20);
   const typed = ASK.slice(0, Math.floor(Math.max(0, t - 0.6) * 18));
   const started = t > 3.4;
   const now = -6 + t * 2.1;
@@ -396,8 +418,8 @@ function Claude() {
 const FIND = [["sync", "Sync lumen", I.sync, "code"], ["sync", "Sync every site now", I.sync, "code"], ["supa", "Supabase · atlas", I.data, "data"], ["claude", "Claude · Ultra", I.claude, "ai"], ["vercel", "Add Vercel", I.vercel, "host"], ["dark", "Dark appearance", I.moon, ""]];
 function Find() {
   const ref = useRef(null);
-  const on = useInView(ref);
-  const t = useLoop(9000, on);
+  const on = useVisible(ref);
+  const t = useLoop(9000, on, 10);
   const q = "sync".slice(0, Math.max(0, Math.floor((t - 1.2) * 5)));
   const pressed = t < 1;
   const list = FIND.filter(([k, label]) => !q || label.toLowerCase().includes(q));

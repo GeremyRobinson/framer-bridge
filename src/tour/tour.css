@@ -62,25 +62,26 @@ html.t-root { overflow-y: auto; }
 .t-core.draw { stroke-dasharray: 260; stroke-dashoffset: 260; animation: t-draw 1s var(--ease) forwards; }
 @keyframes t-draw { to { stroke-dashoffset: 0; } }
 .t-run { fill: var(--c); }
-.dk .t-core { filter: drop-shadow(0 0 6px var(--c)); }
-.dk .t-run { filter: drop-shadow(0 0 5px var(--c)); }
+/* A soft wide line under each cable glows it, at a fraction of a filter's cost. */
+.t-halo { fill: none; stroke: var(--c); stroke-width: 7; stroke-linecap: round; opacity: 0; }
+.dk .t-halo { opacity: .2; }
 .card.t-glow { box-shadow: 0 0 0 1px var(--c), 0 0 48px -8px var(--c); }
 
 /* the hero: a canvas floating in space, landing as you scroll */
 .t-hero { height: 230vh; position: relative; }
 .t-sticky { position: sticky; top: 0; height: 100vh; overflow: hidden; }
-.t-space { position: absolute; inset: 0; perspective: 1800px; animation: t-drift 14s ease-in-out infinite alternate; }
+.t-space { position: absolute; inset: 0; perspective: 1800px; animation: t-drift 14s ease-in-out infinite alternate; will-change: transform; }
 @keyframes t-drift { to { transform: translate3d(-30px, -18px, 0); } }
-.t-plane { position: absolute; left: 50%; top: 56%; width: 1400px; height: 1000px; transform-style: preserve-3d;
+.t-plane { position: absolute; left: 50%; top: 56%; width: 1400px; height: 1000px; will-change: transform, opacity;
   transform: translate(-50%, -50%) rotateX(calc(56deg - var(--p) * 50deg)) rotateZ(calc(-16deg + var(--p) * 16deg)) scale(calc(1.05 - var(--p) * .3));
   opacity: calc(.8 + var(--p) * .2); }
 .t-plane .card { pointer-events: none; }
 .t-hero .t-sticky::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 42% 40% at 50% 45%, rgba(0, 0, 0, .85), rgba(0, 0, 0, .35) 60%, transparent 85%), linear-gradient(#000, transparent 18%, transparent 78%, #000); }
-.t-hero-in { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
+.t-hero-in { opacity: calc(1 - var(--p, 0) * 1.6); transform: translateY(calc(var(--p, 0) * -80px)) scale(calc(1 - var(--p, 0) * .08)); will-change: transform, opacity; position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
 .t-hero .t-lead { color: #a9a9a7; }
 
 /* scenes */
-.t-sec { padding: 160px 0; position: relative; overflow: hidden; }
+.t-sec { padding: 160px 0; position: relative; overflow: hidden; contain: layout paint; }
 .t-fit { width: min(1240px, calc(100% - 48px)); margin: 80px auto 0; }
 .t-fit.t-wide { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 24px; box-sizing: content-box; max-width: calc(100% - 48px); }
 .t-fit.t-wide::-webkit-scrollbar { display: none; }
@@ -105,13 +106,13 @@ html.t-root { overflow-y: auto; }
 .t-anat-text { width: 440px; flex: none; text-align: left; }
 .t-anat-text .t-display { font-size: 64px; line-height: 68px; }
 .t-anat-text .t-lead { margin: 20px 0 0; font-size: 19px; line-height: 28px; }
-.t-anat-box { position: relative; flex: none; }
+.t-anat-box { position: relative; flex: none; height: calc((312px + 3 * var(--g, 0px)) * 1.25); }
 .t-big-card { transform: scale(1.25); transform-origin: top left; transition: none; }
-.t-big-card .t-part + .t-part, .t-big-card .insets > .t-part:first-child { margin-top: var(--gap); }
-.t-big-card .insets > .t-part + .t-part { margin-top: calc(4px + var(--gap)); }
+.t-big-card .t-part + .t-part, .t-big-card .insets > .t-part:first-child { margin-top: var(--g, 0px); }
+.t-big-card .insets > .t-part + .t-part { margin-top: calc(4px + var(--g, 0px)); }
 .t-big-card .port { pointer-events: none; }
-.t-labels { position: absolute; left: calc(256px * 1.25 + 56px); top: 0; width: 300px; transition: opacity .2s; }
-.t-label { position: absolute; left: 0; display: flex; flex-direction: column; gap: 2px; }
+.t-labels { position: absolute; left: calc(256px * 1.25 + 56px); top: 0; width: 300px; opacity: var(--e, 0); }
+.t-label { position: absolute; left: 0; top: calc((var(--b) + var(--k) * var(--g, 0px)) * 1.25 - 11px); display: flex; flex-direction: column; gap: 2px; }
 .t-label::before { content: ""; position: absolute; left: -48px; top: 10px; width: 36px; height: 1px; background: var(--hair-2); }
 .t-label b { font-weight: 500; font-size: 17px; line-height: 22px; } .t-label span { color: var(--muted); font-size: 15px; line-height: 22px; }
 
@@ -185,4 +186,5 @@ html.t-root { overflow-y: auto; }
   .t-find { gap: 40px; } .t-key { width: 88px; height: 88px; font-size: 40px; border-radius: 20px; } .t-sheet { width: 100%; }
   .t-three { grid-template-columns: 1fr; gap: 28px; margin-top: 64px; }
 }
+.t-off, .t-off * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .t-space { animation: none; } }
