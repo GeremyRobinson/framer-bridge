@@ -72,20 +72,35 @@ function useLoop(ms, on = true, fps = 30) {
 }
 /**
  * A scene drawn at a fixed width, scaled down to fit narrower screens, but never below
- * `min`: past that it stays readable and scrolls sideways.
+ * `min`: past that it stays readable and scrolls sideways. Just short of fitting, it
+ * uses the page's side margins instead ("snug"), so a tablet doesn't scroll for 10px.
  */
 function Fit({ w, children, className, min = 0.62, center }) {
   const out = useRef(null), inn = useRef(null);
-  const [s, setS] = useState({ k: 1, h: 0 });
+  const [s, setS] = useState({ k: 1, h: 0, mode: "" });
   useLayoutEffect(() => {
-    const f = () => { const k = Math.max(min, Math.min(1, out.current.clientWidth / w)); setS({ k, h: inn.current.offsetHeight * k, wide: w * k > out.current.clientWidth + 1 }); };
-    const ro = new ResizeObserver(f); ro.observe(out.current); ro.observe(inn.current); f();
+    // Measured from the section, never from this box: this box's own width follows what
+    // is decided here, and measuring it fed the answer back in, so at some widths the
+    // scene flipped between two sizes on every frame and shook the page beneath it.
+    const host = out.current.parentElement;
+    const f = () => {
+      const full = host.clientWidth, room = Math.min(1240, full - 48);
+      let k = Math.max(min, Math.min(1, room / w)), mode = "";
+      if (w * k > room + 0.5) {
+        const snug = Math.min(min, (full - 16) / w);
+        if (snug >= min * 0.94) { k = snug; mode = "snug"; } else mode = "wide";
+      }
+      const h = Math.round(inn.current.offsetHeight * k);
+      setS((p) => (p.k === k && p.h === h && p.mode === mode ? p : { k, h, mode }));
+    };
+    const ro = new ResizeObserver(f); ro.observe(host); ro.observe(inn.current); f();
     return () => ro.disconnect();
-  }, [w]);
+  }, [w, min]);
+  const wide = s.mode === "wide";
   // A scene that scrolls sideways can start at its middle.
-  useEffect(() => { const el = out.current; if (center && s.wide) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [s.wide]);
+  useEffect(() => { const el = out.current; if (center && wide) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [wide]);
   return (
-    <div ref={out} className={`t-fit ${className || ""}${s.wide ? " t-wide" : ""}`} style={{ height: s.h || undefined }}>
+    <div ref={out} className={`t-fit ${className || ""}${wide ? " t-wide" : s.mode === "snug" ? " t-snug" : ""}`} style={{ height: s.h || undefined }}>
       <div style={{ width: w * s.k, height: s.h || undefined }}>
         <div ref={inn} style={{ width: w, transform: `scale(${s.k})`, transformOrigin: "top left" }}>{children}</div>
       </div>
@@ -236,12 +251,20 @@ function Moods() {
   const on = useVisible(ref);
   const t = useLoop(16000, on, 4);
   const i = Math.floor(t / 4) % MOODS.length, m = MOODS[i];
+  // Every mood's pill, measured: this one's width, and the widest, which sets one zoom
+  // for all of them. (A zoom per mood changed the scene's height each time it switched,
+  // and moved everything below it.)
   const meas = useRef(null);
-  const [w, setW] = useState(300);
-  useLayoutEffect(() => { if (meas.current) setW(meas.current.scrollWidth + 2); }, [i]);
+  const [ws, setWs] = useState(null);
+  useLayoutEffect(() => {
+    const f = () => { if (meas.current) setWs([...meas.current.children].map((el) => el.scrollWidth + 2)); };
+    f();
+    document.fonts?.ready.then(f);
+  }, []);
+  const w = ws?.[i] || 300, widest = ws ? Math.max(...ws) : 440;
   const [vw, setVw] = useState(innerWidth);
   useEffect(() => { const f = () => setVw(innerWidth); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
-  const zoom = Math.min(1.7, (vw - 32) / w);
+  const zoom = Math.min(1.7, (vw - 32) / widest);
   const body = (mm) => (
     <div className="pill">
       <span className="msg">{mm.lead}<span className="title clip">{mm.title}</span><span className="mu clip">{mm.mu}</span></span>
@@ -259,7 +282,7 @@ function Moods() {
       </div>
       <div className="t-island-stage">
         <div className="t-island" style={{ width: w, transform: `scale(${zoom})`, marginBottom: 40 * (zoom - 1) }}><div key={m.key} className="t-island-in">{body(m)}</div></div>
-        <div className="t-measure" ref={meas} aria-hidden="true">{body(m)}</div>
+        <div className="t-measure" ref={meas} aria-hidden="true">{MOODS.map((mm) => <div key={mm.key}>{body(mm)}</div>)}</div>
         <p key={m.key} className="t-say">{m.say}</p>
         <div className="t-steps">{MOODS.map((x, k) => <i key={x.key} className={k === i ? "on" : ""} />)}</div>
       </div>
@@ -275,19 +298,39 @@ const PARTS = [
   ["Its last run", "When, how it went, what's next and how long it took."],
   ["The last two weeks", "One bar per day of deploys."],
 ];
+// Where each part starts in the block, before it spreads: its label sits in the gap above.
+const PART_TOPS = [0, 40, 108, 222], BLOCK_H = 312, SPREAD = 36;
 function Anatomy() {
-  const ref = useRef(null);
-  useScrollVars(ref, (p) => { const e = Math.min(1, Math.max(0, (p - 0.1) / 0.5)); return { "--e": e, "--g": `${e * 36}px` }; });
+  const ref = useRef(null), stage = useRef(null), words = useRef(null), box = useRef(null);
+  useScrollVars(ref, (p) => { const e = Math.min(1, Math.max(0, (p - 0.1) / 0.5)); return { "--e": e, "--g": `${e * SPREAD}px` }; });
+  // How large the block is drawn (--ck): as large as the room under or beside the words
+  // allows, so the whole spread, labels included, fits a phone as well as a desktop.
+  useLayoutEffect(() => {
+    const f = () => {
+      const cs = getComputedStyle(stage.current), stacked = cs.flexDirection === "column";
+      const most = parseFloat(cs.getPropertyValue("--ck-max")) || 1.25;
+      // On a phone the lead folds away as the block opens, so only the heading takes room.
+      const h2 = words.current.querySelector(".t-display");
+      const text = cs.getPropertyValue("--lead-goes").trim() === "1" ? h2.offsetTop + h2.offsetHeight - words.current.offsetTop : words.current.offsetHeight;
+      const taken = parseFloat(cs.paddingTop) + (stacked ? text + parseFloat(cs.rowGap) + parseFloat(getComputedStyle(box.current).marginTop) : 0) + 24;
+      const ck = Math.max(0.7, Math.min(most, (stage.current.clientHeight - taken) / (BLOCK_H + 3 * SPREAD)));
+      ref.current.style.setProperty("--ck", ck.toFixed(3));
+    };
+    f();
+    addEventListener("resize", f);
+    document.fonts?.ready.then(f);
+    return () => removeEventListener("resize", f);
+  }, []);
   return (
     <section ref={ref} className="t-anat lt">
-      <div className="t-sticky t-anat-in">
-        <div className="t-anat-text">
+      <div ref={stage} className="t-sticky t-anat-in">
+        <div ref={words} className="t-anat-text">
           <p className="t-eye">Blocks</p>
           <h2 className="t-display">Learn one.<br />Know them all.</h2>
           <p className="t-lead">Your site, your repo, your database, your AI. Every block is laid out the same way.</p>
         </div>
         <div className="t-anat-stage">
-          <div className="t-anat-box" style={{ width: 256 * 1.25 + 356 }}>
+          <div ref={box} className="t-anat-box">
             <div className="card k-code t-big-card">
               <span className="port in" /><span className="port out ok" />
               <div className="card-hd t-part"><span className="ic">{I.repo}</span><span className="title clip">GitHub</span><Stat st="ok">Live</Stat><Round xs className="more" label="More">{I.more}</Round></div>
@@ -298,7 +341,7 @@ function Anatomy() {
               </div>
             </div>
             <div className="t-labels">
-              {PARTS.map(([a, b], k) => <div key={a} className="t-label" style={{ "--b": `${[20, 72, 156, 258][k]}px`, "--k": k }}><b>{a}</b><span>{b}</span></div>)}
+              {PARTS.map(([a, b], k) => <div key={a} className="t-label" style={{ "--b": `${[20, 72, 156, 258][k]}px`, "--t": `${PART_TOPS[k]}px`, "--k": k }}><b>{a}</b><span>{b}</span></div>)}
             </div>
           </div>
         </div>

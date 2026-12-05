@@ -69,7 +69,8 @@ html.t-root { overflow-y: auto; }
 
 /* the hero: a canvas floating in space, landing as you scroll */
 .t-hero { height: 230vh; position: relative; }
-.t-sticky { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+/* The small viewport height, where there is one: a phone's toolbar never covers the foot of a scene. */
+.t-sticky { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 .t-space { position: absolute; inset: 0; perspective: 1800px; animation: t-drift 14s ease-in-out infinite alternate; will-change: transform; }
 @keyframes t-drift { to { transform: translate3d(-30px, -18px, 0); } }
 .t-plane { position: absolute; left: 50%; top: 56%; width: 1400px; height: 1000px; will-change: transform, opacity;
@@ -89,6 +90,7 @@ html.t-root { overflow-y: auto; }
 .t-fit > div { margin: 0 auto; }
 .t-fit.t-wide { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 24px; box-sizing: content-box; max-width: calc(100% - 48px); }
 .t-fit.t-wide::-webkit-scrollbar { display: none; }
+.t-fit.t-snug { width: 100%; }
 .t-pipe { position: relative; }
 .t-pipe .card { transition: box-shadow .5s var(--ease); }
 
@@ -98,27 +100,45 @@ html.t-root { overflow-y: auto; }
 .t-island-in { position: absolute; left: 0; top: 0; white-space: nowrap; animation: t-fade .45s var(--ease) both; }
 .t-island .pill, .t-measure .pill { cursor: default; }
 .t-measure { position: absolute; visibility: hidden; pointer-events: none; width: max-content; left: 0; top: 0; }
+.t-measure > div { width: max-content; }
 @keyframes t-fade { from { opacity: 0; filter: blur(4px); } }
 .t-say { margin-top: 64px; font-size: 26px; line-height: 32px; font-weight: 500; animation: t-fade .5s var(--ease) both; }
 .t-steps { display: flex; gap: 8px; margin-top: 28px; }
 .t-steps i { width: 6px; height: 6px; border-radius: 3px; background: var(--faint); transition: width .4s var(--spring), background .3s; }
 .t-steps i.on { width: 24px; background: var(--ink); }
 
-/* one block, taken apart */
-.t-anat { height: 260vh; position: relative; }
+/* one block, taken apart. --ck: how large the block is drawn (Tour.jsx fits it to the
+   screen, up to --ck-max); --lw: the width of the labels beside it. */
+.t-anat { height: 260vh; position: relative; --ck: 1.25; --ck-max: 1.25; --lw: 300px; }
 .t-anat-in { display: flex; align-items: center; justify-content: center; gap: 72px; background: #f5f5f4; padding: 72px 24px 0; }
 .t-anat-text { width: 440px; flex: none; text-align: left; }
 .t-anat-text .t-display { font-size: 64px; line-height: 68px; }
 .t-anat-text .t-lead { margin: 20px 0 0; font-size: 19px; line-height: 28px; }
-.t-anat-box { position: relative; flex: none; height: calc((312px + 3 * var(--g, 0px)) * 1.25); }
-.t-big-card { transform: scale(1.25); transform-origin: top left; transition: none; }
+.t-anat-box { position: relative; flex: none; width: calc(256px * var(--ck) + 56px + var(--lw)); height: calc((312px + 3 * var(--g, 0px)) * var(--ck)); }
+.t-big-card { transform: scale(var(--ck)); transform-origin: top left; transition: none; }
 .t-big-card .t-part + .t-part, .t-big-card .insets > .t-part:first-child { margin-top: var(--g, 0px); }
 .t-big-card .insets > .t-part + .t-part { margin-top: calc(4px + var(--g, 0px)); }
 .t-big-card .port { pointer-events: none; }
-.t-labels { position: absolute; left: calc(256px * 1.25 + 56px); top: 0; width: 300px; opacity: var(--e, 0); }
-.t-label { position: absolute; left: 0; top: calc((var(--b) + var(--k) * var(--g, 0px)) * 1.25 - 11px); display: flex; flex-direction: column; gap: 2px; }
+.t-labels { position: absolute; left: calc(256px * var(--ck) + 56px); top: 0; width: var(--lw); opacity: var(--e, 0); }
+.t-label { position: absolute; left: 0; top: calc((var(--b) + var(--k) * var(--g, 0px)) * var(--ck) - 11px); display: flex; flex-direction: column; gap: 2px; }
 .t-label::before { content: ""; position: absolute; left: -48px; top: 10px; width: 36px; height: 1px; background: var(--hair-2); }
 .t-label b { font-weight: 500; font-size: 17px; line-height: 22px; } .t-label span { color: var(--muted); font-size: 15px; line-height: 22px; }
+/* Landscape tablets and small laptops: the same two columns, drawn tighter. */
+@media (max-width: 1235px) {
+  .t-anat { --lw: 220px; }
+  .t-anat-in { gap: 40px; }
+  .t-anat-text { width: 320px; }
+  .t-anat-text .t-display { font-size: 44px; line-height: 48px; }
+  .t-anat-text .t-lead { margin-top: 16px; font-size: 17px; line-height: 26px; }
+}
+/* Portrait tablets: the words above, the block and its labels beneath. */
+@media (max-width: 1009px) {
+  .t-anat { --lw: 300px; }
+  .t-anat-in { flex-direction: column; gap: 40px; }
+  .t-anat-text { width: auto; max-width: 600px; text-align: center; }
+  .t-anat-text .t-display { font-size: 56px; line-height: 60px; }
+  .t-anat-text .t-lead { margin: 16px auto 0; font-size: 19px; line-height: 28px; }
+}
 
 /* the timeline */
 .t-clock { display: flex; align-items: baseline; justify-content: center; gap: 16px; margin-top: 72px; font-variant-numeric: tabular-nums; }
@@ -181,14 +201,25 @@ html.t-root { overflow-y: auto; }
   .t-display { font-size: 44px; line-height: 48px; }
   .t-lead { font-size: 18px; line-height: 27px; }
   .t-sec { padding: 112px 0; }
-  .t-say { margin-top: 36px; font-size: 20px; line-height: 26px; }
+  .t-say { margin-top: 36px; font-size: 20px; line-height: 26px; min-height: 52px; padding: 0 24px; text-align: center; }
   .t-num { font-size: 96px; line-height: 96px; } .t-of { font-size: 28px; }
-  .t-anat-in { flex-direction: column; gap: 32px; padding-top: 64px; } .t-anat-text { width: auto; text-align: center; } .t-anat-text .t-display { font-size: 44px; line-height: 48px; }
-  .t-big-card { transform: scale(1); }
-  .t-anat-box { width: 256px !important; margin: 0 auto; }
-  .t-labels { display: none; }
+  /* Phones: no room beside the block, so each part's name sits in the gap that opens
+     above it, and the lead folds away as the block opens to leave it the room. */
+  .t-anat { --ck-max: 1; --lead-goes: 1; }
+  .t-anat-in { gap: 16px; padding-top: 64px; }
+  .t-anat-text .t-display { font-size: 44px; line-height: 48px; }
+  .t-anat-text .t-lead { font-size: 18px; line-height: 27px; overflow: hidden; max-height: calc((1 - var(--e, 0)) * 120px); margin-top: calc((1 - var(--e, 0)) * 16px); opacity: calc(1 - var(--e, 0) * 2); }
+  .t-anat-box { width: calc(256px * var(--ck)); margin-top: 36px; }
+  .t-labels { left: 0; width: 100%; }
+  .t-label { right: 0; align-items: center; text-align: center; top: calc((var(--t) + var(--k) * var(--g, 0px) - var(--g, 0px) / 2 - 2px) * var(--ck) - 10px); }
+  .t-label:first-child { top: -30px; }
+  .t-label::before { display: none; }
+  .t-label b { font-size: 15px; line-height: 20px; white-space: nowrap; }
+  .t-label span { display: none; }
   .t-find { gap: 40px; } .t-key { width: 88px; height: 88px; font-size: 40px; border-radius: 20px; } .t-sheet { width: 100%; }
   .t-three { grid-template-columns: 1fr; gap: 28px; margin-top: 64px; }
 }
+/* The smallest phones: the heading stays on two lines, so the block keeps its room. */
+@media (max-width: 380px) { .t-anat-text .t-display { font-size: 36px; line-height: 40px; } }
 .t-off, .t-off * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .t-space { animation: none; } }

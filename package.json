@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node tests/export.test.mjs && node tests/export-builders.test.mjs && node tests/links.test.mjs && node tests/template-sync.test.mjs && node tests/template-project.test.mjs && node tests/template-react.test.mjs && node tests/app.test.mjs && node tests/fixes.test.mjs && node tests/builders.test.mjs"
+    "test": "node tests/export.test.mjs && node tests/export-builders.test.mjs && node tests/links.test.mjs && node tests/template-sync.test.mjs && node tests/template-project.test.mjs && node tests/template-react.test.mjs && node tests/app.test.mjs && node tests/fixes.test.mjs && node tests/builders.test.mjs && node tests/tour.test.mjs"
   },
   "dependencies": {
     "react": "18.3.1",

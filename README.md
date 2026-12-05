@@ -401,6 +401,7 @@ The other test files each cover one part and run on their own with `node`:
 | `tests/template-project.test.mjs`, `tests/template-react.test.mjs` | the design-project and React tools |
 | `tests/fixes.test.mjs` | situations Bridge once got wrong (GitHub down, a paused Supabase, a failed connect, keyboard use), one scene each |
 | `tests/builders.test.mjs` | Webflow and WordPress in the app: adding, connecting, wording, settings |
+| `tests/tour.test.mjs` | the tour on every screen width: no scene changes size by itself, and the block taken apart keeps its labels |
 
 The browser tests share `tests/harness.mjs`; `ONLY="part of a scene's name"` runs
 just the matching scenes, and a folder given as an argument collects screenshots.
