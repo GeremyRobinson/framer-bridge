@@ -2,5 +2,6 @@
   "framework": null,
   "installCommand": "",
   "buildCommand": "sh scripts/build-site.sh",
-  "outputDirectory": "_site"
+  "outputDirectory": "_site",
+  "cleanUrls": true
 }

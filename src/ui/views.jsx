@@ -82,7 +82,7 @@ export function SignIn() {
             <Btn primary wide onClick={() => signInWithGitHub().catch((e) => setErr(e.message))}><span className="ic">{I.github}</span>Continue with GitHub</Btn>
             <Btn quiet wide onClick={() => setUseToken(true)}>Use a token instead</Btn>
           </div>
-          <a className="br-tour" href="./tour.html">See everything Bridge does</a>
+          <a className="br-tour" href="./tour">See everything Bridge does</a>
         </>
       )}
     </div>

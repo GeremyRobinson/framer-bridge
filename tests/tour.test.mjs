@@ -1,4 +1,4 @@
-// The tour (tour.html) on every size of screen: no scene changes size by itself (which
+// The tour (/tour) on every size of screen: no scene changes size by itself (which
 // shook everything below it on tablets), and the block that is taken apart always shows
 // what its parts are. Opens the built page (_site) in Chromium.
 //   sh scripts/build-site.sh && node tests/tour.test.mjs [screenshot folder]
@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { ok, wait, scene, finish, shots, page } from "./harness.mjs";
 
-const open = async () => { await page.goto(new URL("tour.html", page.url()).href); await page.waitForSelector(".t-anat"); await wait(700); };
+const open = async () => { await page.goto(new URL("tour", page.url()).href); await page.waitForSelector(".t-anat"); await wait(700); };
 /** Every scene's height, each frame for a while: the scenes that had more than one. */
 const restless = (ms) => page.evaluate(async (ms) => {
   const secs = [...document.querySelectorAll(".t-sec, .t-anat, .t-hero")], seen = secs.map(() => new Set()), layouts = new Set();

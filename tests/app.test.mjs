@@ -21,6 +21,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const server = createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
+  else if (!extname(p)) p += ".html"; // /tour is tour.html, as it is where Bridge is hosted
   try { const body = await readFile(join(root, p)); res.writeHead(200, { "content-type": types[extname(p)] || "application/octet-stream" }); res.end(body); }
   catch { res.writeHead(404); res.end(); }
 }).listen(0);
@@ -988,7 +989,7 @@ await pill().getByRole("button", { name: "Account" }).click();
 await pbutton("Sign out").click();
 await until(async () => (await barText()).includes("Continue with GitHub"), "signing out returns to the sign-in");
 
-ok((await bar().getByRole("link", { name: "See everything Bridge does" }).getAttribute("href")) === "./tour.html", "the sign-in links to the tour");
+ok((await bar().getByRole("link", { name: "See everything Bridge does" }).getAttribute("href")) === "./tour", "the sign-in links to the tour, at an address without .html");
 
 console.log("What signing out leaves in the browser");
 const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("framer-bridge:")));
@@ -1011,7 +1012,7 @@ await until(async () => (await page.locator(".card.empty").count()) === 1, "Add 
 await closeAll();
 
 console.log("The tour");
-await page.goto(base + "tour.html");
+await page.goto(base + "tour");
 await until(async () => (await page.locator("main > section").count()) === 10, "the tour: ten scenes, made from the app's own pieces");
 ok((await page.locator(".t-hero .card").count()) >= 8 && (await page.locator(".t-hero .t-cables path").count()) >= 8, "its opening: a canvas of real cards and cables, in space");
 await page.evaluate(() => document.querySelector(".t-island").scrollIntoView({ block: "center" }));
