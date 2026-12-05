@@ -276,7 +276,7 @@ export function layout(blocks, links, saved = {}) {
 
 /**
  * Each project's tag: { id, name, note, st, x, y }, a small pill just above its top-left
- * block, so it moves with the blocks: "issei-en · 4 systems".
+ * block, so it moves with the blocks: "lumen · 4 systems".
  */
 export function frames(blocks, links, pos) {
   return components(blocks, links).filter((c) => c.length > 1).map((comp) => {

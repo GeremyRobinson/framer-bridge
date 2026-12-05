@@ -97,16 +97,16 @@ const OUT = (x, y) => [x + 256 + 6, y + 20], IN = (x, y) => [x - 6, y + 20];
 // ------------------------------------------------------------------ the hero: a canvas in space
 
 const SPACE = [
-  { x: 40, y: 80, cat: "design", icon: I.framer, t: "Framer", rows: [["Site", "issei-en.framer.website"], ["Last publish", "2h ago"]] },
-  { x: 400, y: 30, cat: "code", icon: I.repo, t: "GitHub", rows: [["Repository", "issei-en"], ["Visibility", "Public"]], run: true },
+  { x: 40, y: 80, cat: "design", icon: I.framer, t: "Framer", rows: [["Site", "lumen.framer.website"], ["Last publish", "2h ago"]] },
+  { x: 400, y: 30, cat: "code", icon: I.repo, t: "GitHub", rows: [["Repository", "lumen"], ["Visibility", "Public"]], run: true },
   { x: 760, y: 90, cat: "host", icon: I.globe, t: "GitHub Pages", fig: ["14", "deploys in 14 days"], chart: true },
-  { x: 1120, y: 40, cat: "address", icon: I.domain, t: "issei-en.com", compact: true },
-  { x: 60, y: 420, cat: "design", icon: I.framer, t: "Framer", rows: [["Site", "sahko.framer.website"], ["Last publish", "1d ago"]] },
-  { x: 420, y: 380, cat: "code", icon: I.repo, t: "GitHub", rows: [["Repository", "sahko"], ["Visibility", "Private"]], busy: true },
-  { x: 780, y: 430, cat: "host", icon: I.vercel, t: "Vercel", rows: [["Last deploy", "1h ago"], ["Address", "sahko.vercel.app"]] },
+  { x: 1120, y: 40, cat: "address", icon: I.domain, t: "lumen.studio", compact: true },
+  { x: 60, y: 420, cat: "design", icon: I.framer, t: "Framer", rows: [["Site", "harbor.framer.website"], ["Last publish", "1d ago"]] },
+  { x: 420, y: 380, cat: "code", icon: I.repo, t: "GitHub", rows: [["Repository", "harbor"], ["Visibility", "Private"]], busy: true },
+  { x: 780, y: 430, cat: "host", icon: I.vercel, t: "Vercel", rows: [["Last deploy", "1h ago"], ["Address", "harbor.vercel.app"]] },
   { x: 420, y: 700, cat: "data", icon: I.data, t: "Supabase", fig: ["2,481", "people"], rows: [["Active this week", "612"]] },
   { x: 60, y: 720, cat: "ai", icon: I.claude, t: "Claude", rows: [["Answers", "@claude"], ["Repositories", "3"]] },
-  { x: 1120, y: 460, cat: "address", icon: I.domain, t: "sahko.fi", compact: true },
+  { x: 1120, y: 460, cat: "address", icon: I.domain, t: "harbor.app", compact: true },
 ];
 const SPACE_LINKS = [[0, 1, "design", true], [1, 2, "code", true], [2, 3, "host"], [4, 5, "design"], [5, 6, "code", true], [6, 9, "host"], [7, 6, "data"], [8, 5, "ai", true], [8, 1, "ai"]];
 
@@ -180,19 +180,19 @@ function Pipeline() {
             { a: OUT(...cards.pages), b: [cards.addr[0] - 6, cards.addr[1] + 26], cat: "host", live: phase === "done" },
           ]} />
           <Card cat="design" icon={I.framer} title="Framer" stat={phase === "publish" ? ["Published", "ok"] : null} style={{ position: "absolute", left: cards.framer[0], top: cards.framer[1] }} ports={{ in: "In", out: "Out", outSt: phase === "idle" ? "" : "ok" }}>
-            <Insets><Inset rows={[["Site", "issei-en.framer.website"], ["Last publish", phase === "idle" ? "2h ago" : "Just now", phase === "idle" ? null : "ok"]]} /></Insets>
+            <Insets><Inset rows={[["Site", "lumen.framer.website"], ["Last publish", phase === "idle" ? "2h ago" : "Just now", phase === "idle" ? null : "ok"]]} /></Insets>
           </Card>
           <Card cat="code" icon={I.repo} title="GitHub" stat={phase === "export" ? ["Exporting pages", "busy"] : phase === "deploy" ? ["Committed", "ok"] : null} style={{ position: "absolute", left: cards.gh[0], top: cards.gh[1] }} ports={{ in: "In", out: "Out", outSt: syncing ? "busy" : "ok" }} className={syncing ? "t-glow" : ""}>
             <Insets>
-              <Inset rows={[["Repository", "issei-en"], ["Visibility", "Public"]]} />
+              <Inset rows={[["Repository", "lumen"], ["Visibility", "Public"]]} />
               <LastRun last={syncing ? ["Now", "busy"] : phase === "done" ? ["Just now", "ok"] : ["2h ago", "ok"]} next={syncing ? "–" : "in 15m"} dur={syncing ? `${mmss(took)} so far` : phase === "done" ? "0:58" : "1:02"} />
             </Insets>
           </Card>
           <Card cat="host" icon={I.globe} title="GitHub Pages" stat={phase === "deploy" ? ["Deploying", "busy"] : null} style={{ position: "absolute", left: cards.pages[0], top: cards.pages[1] }} ports={{ in: "In", out: "Out", outSt: phase === "deploy" ? "busy" : "ok" }} className={phase === "deploy" ? "t-glow" : ""}>
             <CardFig value={deploys} note="deploys in 14 days" />
-            <Insets><Inset rows={[["Last deploy", phase === "done" ? "Just now" : "2h ago", "ok"], ["Address", "issei-en.com"]]} /></Insets>
+            <Insets><Inset rows={[["Last deploy", phase === "done" ? "Just now" : "2h ago", "ok"], ["Address", "lumen.studio"]]} /></Insets>
           </Card>
-          <Compact cat="address" icon={I.domain} name="issei-en.com" kind="Address" st={phase === "done" ? "ok" : "ok"} words={phase === "done" ? "New version live" : "Points here"} style={{ position: "absolute", left: cards.addr[0], top: cards.addr[1] }} ports={{ in: "In" }} className={phase === "done" ? "t-glow" : ""} />
+          <Compact cat="address" icon={I.domain} name="lumen.studio" kind="Address" st={phase === "done" ? "ok" : "ok"} words={phase === "done" ? "New version live" : "Points here"} style={{ position: "absolute", left: cards.addr[0], top: cards.addr[1] }} ports={{ in: "In" }} className={phase === "done" ? "t-glow" : ""} />
         </div>
       </Fit>
     </section>
@@ -203,9 +203,9 @@ function Pipeline() {
 
 const MOODS = [
   { key: "up", lead: <span className="mark"><Mark /></span>, title: "4 projects", mu: "all up", end: <span className="pdots">{["ok", "ok", "ok", "ok"].map((s, i) => <i key={i} className={`pdot ${s}`} />)}</span>, say: "Everything's fine. Go make something." },
-  { key: "sync", lead: <Spin />, title: "Syncing issei-en", mu: "Exporting pages", end: "clock", track: true, say: "Something's syncing. Here's where it's at." },
+  { key: "sync", lead: <Spin />, title: "Syncing lumen", mu: "Exporting pages", end: "clock", track: true, say: "Something's syncing. Here's where it's at." },
   { key: "err", lead: <Dot st="err" />, title: "studio", mu: "Export failed", end: <Btn>Try again</Btn>, say: "Something broke. The fix is right there." },
-  { key: "done", lead: <Dot st="ok" ping />, title: "issei-en is live", mu: "in 0:58", end: null, say: "Live. 58 seconds, start to finish." },
+  { key: "done", lead: <Dot st="ok" ping />, title: "lumen is live", mu: "in 0:58", end: null, say: "Live. 58 seconds, start to finish." },
 ];
 function Moods() {
   const ref = useRef(null);
@@ -223,7 +223,7 @@ function Moods() {
       <span className="msg">{mm.lead}<span className="title clip">{mm.title}</span><span className="mu clip">{mm.mu}</span></span>
       {mm.end === "clock" ? <span className="chip s">{mmss((t % 4) * 3 + 9)}</span> : mm.end}
       <span className="sep" />
-      <Round label="Search">{I.search}</Round><Round label="Add">{I.plus}</Round><span className="rnd av"><span className="s">G</span></span>
+      <Round label="Search">{I.search}</Round><Round label="Add">{I.plus}</Round><span className="rnd av"><span className="s">A</span></span>
       {mm.track && <i className="track"><i /></i>}
     </div>
   );
@@ -270,7 +270,7 @@ function Anatomy() {
               <span className="port in" /><span className="port out ok" />
               <div className="card-hd t-part"><span className="ic">{I.repo}</span><span className="title clip">GitHub</span><Stat st="ok">Live</Stat><Round xs className="more" label="More">{I.more}</Round></div>
               <div className="insets">
-                <div className="t-part"><Inset rows={[["Repository", "issei-en"], ["Visibility", "Public"]]} /></div>
+                <div className="t-part"><Inset rows={[["Repository", "lumen"], ["Visibility", "Public"]]} /></div>
                 <div className="t-part"><LastRun last={["30m ago", "ok"]} next="in 11m" dur="1:00" /></div>
                 <div className="t-part"><Chart bars={[0, 1, 0, 2, 1, 0, 1, 3, 0, 1, 2, 0, 1, 2]} axis={["14 days ago", "Today"]} /></div>
               </div>
@@ -291,7 +291,7 @@ const L = { design: { cat: "design", icon: "framer" }, code: { cat: "code", icon
 const SYNC = {
   t0: 0, t1: 66, end: 64, running: false, typical: 65,
   ticks: [[0, "0:00"], [15, "0:15"], [30, "0:30"], [45, "0:45"], [60, "1:00"]],
-  lanes: [{ key: "f", ...L.design, name: "Framer", note: "issei-en.framer.website" }, { key: "g", ...L.code, name: "GitHub", note: "issei-en" }, { key: "h", ...L.host, name: "GitHub Pages" }, { key: "a", ...L.address, name: "issei-en.com" }],
+  lanes: [{ key: "f", ...L.design, name: "Framer", note: "lumen.framer.website" }, { key: "g", ...L.code, name: "GitHub", note: "lumen" }, { key: "h", ...L.host, name: "GitHub Pages" }, { key: "a", ...L.address, name: "lumen.studio" }],
   items: [
     { lane: 0, s: 0, e: 4, label: "Check", o: "ok" }, { lane: 0, s: 4.5, e: 22, label: "Export 14 pages", o: "ok" },
     { lane: 1, s: 22.5, e: 32, label: "Rebuild the React version", o: "ok" }, { lane: 1, s: 32.5, e: 37, label: "Commit", o: "ok" },
@@ -306,7 +306,7 @@ function Timeline() {
   const on = useInView(ref);
   const t = useLoop(17000, on);
   const now = Math.min(66, t * 5);
-  const doing = now < 4 ? "Checking for changes" : now < 22 ? "Exporting 14 pages" : now < 32 ? "Rebuilding the React version" : now < 37 ? "Committing" : now < 39 ? "Waiting for the export" : now < 57 ? "Deploying" : now < 64 ? "Checking issei-en.com" : "Live";
+  const doing = now < 4 ? "Checking for changes" : now < 22 ? "Exporting 14 pages" : now < 32 ? "Rebuilding the React version" : now < 37 ? "Committing" : now < 39 ? "Waiting for the export" : now < 57 ? "Deploying" : now < 64 ? "Checking lumen.studio" : "Live";
   return (
     <section ref={ref} className="t-sec dk">
       <div className="t-wrap t-center">
@@ -380,8 +380,8 @@ function Claude() {
       <Fit w={1180} className="t-stage" center>
         <div className="t-claude">
           <div className="t-comment">
-            <span className="t-av">M</span>
-            <div><p className="s mu">mika commented on #9</p><p className="t-body">{typed}<i className="t-caret" /></p></div>
+            <span className="t-av">S</span>
+            <div><p className="s mu">sam commented on #9</p><p className="t-body">{typed}<i className="t-caret" /></p></div>
           </div>
           <div className="t-arrow">{started && <span className="t-pop"><Spin />Claude · Pro is on it</span>}</div>
           <div className="t-tl k-ai"><Track spec={spec} now={Math.max(now, 0.5)} width={1124} /></div>
@@ -393,7 +393,7 @@ function Claude() {
 
 // ------------------------------------------------------------------ ⌘K
 
-const FIND = [["sync", "Sync issei-en", I.sync, "code"], ["sync", "Sync every site now", I.sync, "code"], ["supa", "Supabase · othello", I.data, "data"], ["claude", "Claude · Ultra", I.claude, "ai"], ["vercel", "Add Vercel", I.vercel, "host"], ["dark", "Dark appearance", I.moon, ""]];
+const FIND = [["sync", "Sync lumen", I.sync, "code"], ["sync", "Sync every site now", I.sync, "code"], ["supa", "Supabase · atlas", I.data, "data"], ["claude", "Claude · Ultra", I.claude, "ai"], ["vercel", "Add Vercel", I.vercel, "host"], ["dark", "Dark appearance", I.moon, ""]];
 function Find() {
   const ref = useRef(null);
   const on = useInView(ref);

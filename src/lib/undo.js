@@ -13,7 +13,7 @@ export function onUndo(f) { listeners.add(f); return () => listeners.delete(f); 
 
 /**
  * record({ label, undo, redo }): label says what was done, in a few words ("Moved
- * issei-en"); undo and redo apply it either way. Doing something new clears redo.
+ * lumen"); undo and redo apply it either way. Doing something new clears redo.
  */
 export function record(step) {
   done.push(step);
